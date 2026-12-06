@@ -96,6 +96,18 @@
             "$hostUid": {
               ".read": "auth != null && auth.uid === $hostUid"
             }
+          },
+          "schedule": {
+            ".write": "auth != null && auth.uid === $cid && root.child('hostincome/users/' + auth.uid + '/role').val() === 'brand' && root.child('hostincome/users/' + auth.uid + '/status').val() === 'active'",
+            "$hostUid": {
+              ".read": "auth != null && auth.uid === $hostUid"
+            }
+          },
+          "requests": {
+            "$hostUid": {
+              ".read": "auth != null && auth.uid === $hostUid",
+              ".write": "auth != null && ((auth.uid === $cid && root.child('hostincome/users/' + auth.uid + '/role').val() === 'brand' && root.child('hostincome/users/' + auth.uid + '/status').val() === 'active') || (auth.uid === $hostUid && root.child('hostincome/companies/' + $cid + '/members/' + $hostUid + '/status').val() === 'active' && root.child('hostincome/users/' + auth.uid + '/status').val() === 'active'))"
+            }
           }
         }
       }
