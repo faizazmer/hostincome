@@ -131,3 +131,52 @@ hostincome/
 ### Limitasi
 - Padam akaun **log masuk** sepenuhnya perlu **Firebase Admin SDK** (server / Cloud Function).
   Butang "padam" di Admin Panel hanya buang rekod & data RTDB. Untuk block akses, guna **Gantung**.
+
+---
+
+## 8. Mod Team (Brand ↔ Host)
+
+Brand yang ada beberapa host boleh tengok laporan semua host, sahkan sales/komisen,
+tambah pelarasan dan tanda gaji dibayar ikut kitaran sendiri (mingguan / 2 minggu / bulanan).
+
+### Aliran
+1. **Brand daftar** → pilih "Brand / Team" di skrin Daftar. Admin tekan **Luluskan** → role auto jadi `brand`.
+   (Admin juga boleh tukar role ke Brand dari dropdown.) Langganan brand diurus sama seperti host.
+2. **Brand → Tetapan Syarikat**: nama, **kod syarikat**, kekerapan gaji, hari mula kitaran, rate & komisen.
+3. **Host → Brand**: edit/daftar brand tersebut, isi **Kod Syarikat**. Status: menunggu kelulusan.
+4. **Brand → Ahli Team**: Luluskan host. Mulai saat itu:
+   - rate & komisen host untuk brand ini ikut tetapan syarikat,
+   - slot host untuk brand ini disalin automatik ke laporan syarikat.
+5. **Brand → Team & Gaji**: pilih tempoh → klik host → sahkan / tolak / ubah sales sah
+   (komisen dikira semula) → tambah pelarasan → **Tanda Dibayar**. Export CSV untuk Excel.
+6. Host nampak status pengesahan & bayaran di halaman **Pembayaran**. Slot yang disahkan/dibayar dikunci.
+7. **Terma gaji ikut host** (Ahli Team → "Terma Gaji"): rate khas, komisen khas, dan **tempoh percubaan**
+   (rate & komisen percubaan sehingga tarikh tertentu, kemudian bertukar automatik). Tanpa terma khas = standard syarikat.
+8. **Jadual Team** (brand): kalendar semua host. Slot yang brand set terus masuk ke jadual host
+   (bila app host dibuka). Bulk upload guna template CSV mingguan, atau "Salin minggu lepas".
+   - Slot TIDAK boleh bertindih. Jika slot brand bertindih dengan kerja host untuk brand lain,
+     slot tidak dimasukkan dan brand nampak "Bertindih — host tak terima" untuk tukar masa.
+   - Host boleh tanda Selesai & isi sales terus. Tukar tarikh/masa atau batal → permintaan, brand Lulus/Tolak.
+
+### Struktur data
+```
+hostincome/
+  companyCodes/{KOD}                    -> uid brand
+  companies/{brandUid}/
+    profile                              { name, code, payCycle, weekStart, payAnchor, rates[], commission, ... }
+    members/{hostUid}                    { status: pending|active|removed, name, email, phone, joinedAt }
+    sessions/{hostUid}/{sessionId}       salinan slot host (ditulis oleh host)
+    verify/{hostUid}/{sessionId}         { status: verified|rejected, sales, commission, note, hostSales, hostHours, at }
+    adjustments/{hostUid}/{adjId}        { date, amount, note, at }
+    payouts/{hostUid}/{payoutId}         { start, end, sessionIds[], adjIds[], hours, hourly, commission, adjustment, total, ref, paidAt }
+    hostTerms/{hostUid}                  { rateMode, rates[], commMode, commission, probation: { until, rate, commMode: same|none|custom, commission } }
+    schedule/{hostUid}/{slotId}          slot yang DITETAPKAN brand { date, start, end, note, ver }
+    requests/{hostUid}/{slotId}          { type: change|cancel|conflict, status: pending|rejected, date, start, end, from, ver, note }
+```
+
+### Deploy rules (WAJIB)
+`database.rules.json` sudah dikemas kini. Deploy bersama app:
+```bash
+firebase deploy --only database
+```
+atau tampal isi fail ke Firebase Console → Realtime Database → Rules → Publish.
