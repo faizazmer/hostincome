@@ -1,0 +1,76 @@
+{
+  "rules": {
+    "hostincome": {
+      "users": {
+        ".read": "auth != null && (root.child('hostincome/users/' + auth.uid + '/role').val() === 'admin' || !data.exists() || (query.orderByChild === 'referredBy' && root.child('hostincome/users/' + auth.uid + '/affiliate/enabled').val() === true && query.equalTo === root.child('hostincome/users/' + auth.uid + '/affiliate/code').val()))",
+        ".indexOn": ["referredBy"],
+        "$uid": {
+          ".read": "auth != null && auth.uid === $uid",
+          ".write": "auth != null && (root.child('hostincome/users/' + auth.uid + '/role').val() === 'admin' || (auth.uid === $uid && !data.exists()))",
+          "role": {
+            ".validate": "newData.isString() && (root.child('hostincome/users/' + auth.uid + '/role').val() === 'admin' || newData.val() === 'host' || !root.child('hostincome/users').exists())"
+          },
+          "status": {
+            ".validate": "newData.isString() && (root.child('hostincome/users/' + auth.uid + '/role').val() === 'admin' || newData.val() === 'pending' || !root.child('hostincome/users').exists())"
+          },
+          "accountType": { ".validate": "newData.val() === 'host' || newData.val() === 'brand'" },
+          "name": { ".validate": "newData.isString() && newData.val().length <= 120" },
+          "email": { ".validate": "newData.isString() && newData.val().length <= 200" },
+          "phone": { ".validate": "newData.isString() && newData.val().length <= 40" },
+          "createdAt": { ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)" },
+          "referredBy": { ".validate": "newData.isString() && newData.val().length <= 40" },
+          "$other": {
+            ".validate": "root.child('hostincome/users/' + auth.uid + '/role').val() === 'admin'"
+          }
+        }
+      },
+      "data": {
+        "$uid": {
+          ".read": "auth != null && (auth.uid === $uid || root.child('hostincome/users/' + auth.uid + '/role').val() === 'admin')",
+          ".write": "auth != null && ((auth.uid === $uid && root.child('hostincome/users/' + auth.uid + '/status').val() === 'active') || root.child('hostincome/users/' + auth.uid + '/role').val() === 'admin')"
+        }
+      },
+      "companyCodes": {
+        "$code": {
+          ".read": "auth != null",
+          ".write": "auth != null && root.child('hostincome/users/' + auth.uid + '/role').val() === 'brand' && root.child('hostincome/users/' + auth.uid + '/status').val() === 'active' && (data.exists() ? data.val() === auth.uid : newData.val() === auth.uid)",
+          ".validate": "newData.isString() && $code.matches(/^[A-Z0-9]{4,20}$/)"
+        }
+      },
+      "companies": {
+        "$cid": {
+          ".read": "auth != null && (auth.uid === $cid || root.child('hostincome/users/' + auth.uid + '/role').val() === 'admin')",
+          "profile": {
+            ".read": "auth != null && root.child('hostincome/companies/' + $cid + '/members/' + auth.uid).exists()",
+            ".write": "auth != null && auth.uid === $cid && root.child('hostincome/users/' + auth.uid + '/role').val() === 'brand' && root.child('hostincome/users/' + auth.uid + '/status').val() === 'active'"
+          },
+          "members": {
+            "$hostUid": {
+              ".read": "auth != null && auth.uid === $hostUid",
+              ".write": "auth != null && ((auth.uid === $cid && root.child('hostincome/users/' + auth.uid + '/role').val() === 'brand' && root.child('hostincome/users/' + auth.uid + '/status').val() === 'active') || (auth.uid === $hostUid && (data.exists() ? !newData.exists() : (newData.child('status').val() === 'pending' && root.child('hostincome/users/' + auth.uid + '/status').val() === 'active'))))",
+              "status": { ".validate": "newData.val() === 'pending' || newData.val() === 'active' || newData.val() === 'removed'" }
+            }
+          },
+          "sessions": {
+            "$hostUid": {
+              ".read": "auth != null && auth.uid === $hostUid",
+              ".write": "auth != null && auth.uid === $hostUid && root.child('hostincome/companies/' + $cid + '/members/' + $hostUid + '/status').val() === 'active' && root.child('hostincome/users/' + auth.uid + '/status').val() === 'active'"
+            }
+          },
+          "verify": {
+            ".write": "auth != null && auth.uid === $cid && root.child('hostincome/users/' + auth.uid + '/role').val() === 'brand' && root.child('hostincome/users/' + auth.uid + '/status').val() === 'active'",
+            "$hostUid": { ".read": "auth != null && auth.uid === $hostUid" }
+          },
+          "adjustments": {
+            ".write": "auth != null && auth.uid === $cid && root.child('hostincome/users/' + auth.uid + '/role').val() === 'brand' && root.child('hostincome/users/' + auth.uid + '/status').val() === 'active'",
+            "$hostUid": { ".read": "auth != null && auth.uid === $hostUid" }
+          },
+          "payouts": {
+            ".write": "auth != null && auth.uid === $cid && root.child('hostincome/users/' + auth.uid + '/role').val() === 'brand' && root.child('hostincome/users/' + auth.uid + '/status').val() === 'active'",
+            "$hostUid": { ".read": "auth != null && auth.uid === $hostUid" }
+          }
+        }
+      }
+    }
+  }
+}
