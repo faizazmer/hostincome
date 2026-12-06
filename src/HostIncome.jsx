@@ -1306,6 +1306,8 @@ export default function HostIncome() {
       sub(`adjustments/${uid}`, "adjustments");
       sub(`payouts/${uid}`, "payouts");
       sub(`hostTerms/${uid}`, "terms");
+      sub(`schedule/${uid}`, "schedule");
+      sub(`requests/${uid}`, "requests");
     });
     return () => offs.forEach((o) => o && o());
   }, [authUser, cloud, linkedCids, isBrand]);
@@ -1347,7 +1349,7 @@ export default function HostIncome() {
       let sales = s.sales, commission = auto != null ? r2(auto) : s.commission;
       if (v && v.status === "verified") { sales = Number(v.sales || 0); commission = Number(v.commission || 0); }
       const income = v && v.status === "rejected" ? 0 : s.hours * rate + Number(commission || 0);
-      return { ...s, rate, sales, commission, income, teamStatus: v ? v.status : "pending", teamNote: v ? v.note || "" : "", teamPaid: !!(paidByCid[b.companyId] && paidByCid[b.companyId].has(s.id)), companyId: b.companyId };
+      return { ...s, rate, sales, commission, income, teamStatus: v ? v.status : "pending", teamNote: v ? v.note || "" : "", teamReq: (t.requests || {})[s.id] || null, teamPaid: !!(paidByCid[b.companyId] && paidByCid[b.companyId].has(s.id)), companyId: b.companyId };
     });
   }, [sessions, effBrands, team]);
 
@@ -1356,6 +1358,22 @@ export default function HostIncome() {
     const teamLocked = effSessions.filter((s) => s.teamStatus === "verified" || s.teamPaid).map((s) => s.id);
     return { ...d, lockedSessionIds: new Set([...d.claimedSessionIds, ...teamLocked]) };
   }, [effSessions, effBrands, claims]);
+
+  // --- Host: slot yang DITETAPKAN brand → masuk terus ke jadual host (tolak jika bertindih)
+  useEffect(() => {
+    if (!cloud || !sessionsLoaded || !fb.current || isBrand || !authUser) return;
+    const patch = planScheduleSync(team, sessions, effBrands, authUser.uid);
+    if (Object.keys(patch).length) fb.current.update(fb.current.ref(fb.current.database), patch).catch((e) => console.error("Sync jadual team gagal:", e));
+  }, [team, sessions, sessionsLoaded, cloud, isBrand, authUser, effBrands]);
+
+  // --- Host: minta ubah / batal slot yang ditetapkan brand (perlu kelulusan)
+  function requestSlotChange(s, req) {
+    const cid = s.fromCompany; if (!cid || !fb.current) return;
+    fb.current.set(cref(`companies/${cid}/requests/${authUser.uid}/${s.id}`), { ...req, status: "pending", from: { date: s.date, start: s.start, end: s.end }, at: iso(new Date()) })
+      .then(() => flash(req.type === "cancel" ? "Permintaan batal dihantar — menunggu kelulusan syarikat." : "Permintaan tukar masa dihantar — menunggu kelulusan syarikat."))
+      .catch(() => flash("Gagal hantar permintaan."));
+  }
+  function dismissRequest(cid, id) { fb.current.remove(cref(`companies/${cid}/requests/${authUser.uid}/${id}`)); }
 
   // --- Host: sertai / keluar team
   async function joinCompany(code) {
@@ -1417,6 +1435,11 @@ export default function HostIncome() {
   function addAdjustment(hostUid, a) { const id = "a" + Date.now(); fb.current.set(myCo(`adjustments/${hostUid}/${id}`), { date: a.date, amount: Number(a.amount || 0), note: a.note || "", at: iso(new Date()) }); flash("Pelarasan ditambah."); }
   function deleteAdjustment(hostUid, id) { fb.current.remove(myCo(`adjustments/${hostUid}/${id}`)); flash("Pelarasan dipadam."); }
   function recordPayout(hostUid, payout) { const id = "p" + Date.now() + Math.floor(Math.random() * 1000); return fb.current.set(myCo(`payouts/${hostUid}/${id}`), { ...payout, paidAt: iso(TODAY), at: new Date().toISOString() }); }
+  function scheduleSlots(hostUid, map) { // map: { slotId: {date,start,end,note} | null }
+    const patch = {}; Object.entries(map).forEach(([id, v]) => { patch[id] = v ? { date: v.date, start: v.start, end: v.end, note: v.note || "", ver: Date.now(), at: iso(new Date()) } : null; });
+    return fb.current.update(myCo(`schedule/${hostUid}`), patch);
+  }
+  function setSlotRequest(hostUid, id, val) { return fb.current.set(myCo(`requests/${hostUid}/${id}`), val); }
   function setHostTerms(hostUid, terms) { fb.current.set(myCo(`hostTerms/${hostUid}`), terms ? { ...terms, updatedAt: iso(new Date()) } : null); flash(terms ? "Terma gaji host disimpan." : "Host kembali ke terma standard."); }
   function deletePayout(hostUid, id) { fb.current.remove(myCo(`payouts/${hostUid}/${id}`)); flash("Rekod bayaran dibatalkan."); }
 
@@ -1510,6 +1533,7 @@ export default function HostIncome() {
 
   const NAV = isBrand ? [
     { id: "dashboard", label: "Team & Gaji", Icon: Users },
+    { id: "team-jadual", label: "Jadual Team", Icon: CalendarRange },
     { id: "team-ahli", label: "Ahli Team", Icon: UserPlus },
     { id: "team-tetapan", label: "Tetapan Syarikat", Icon: Building2 },
     { id: "langganan", label: "Langganan", Icon: Coins },
@@ -1527,7 +1551,7 @@ export default function HostIncome() {
     ...(isAdmin ? [{ id: "affiliate-admin", label: "Affiliate", Icon: Share2 }] : []),
     ...(isAdmin ? [{ id: "admin", label: "Admin", Icon: ShieldCheck }] : []),
   ];
-  const ctx = { brands: effBrands, sessions: effSessions, claims, data, isBrand, company, team, saveBrandTeam, saveCompanyProfile, setMemberStatus, deleteMember, verifySessions, addAdjustment, deleteAdjustment, recordPayout, deletePayout, setHostTerms, settings, setSettings, saveSettings, cloud, upsertSession, deleteSession, addBrand, updateBrand, deleteBrand, createClaim, markClaimPaid, reopenClaim, setClaimAdjustment, setPage, flash, isAdmin, authUser, profile, users, markTutorialSeen, demo, exitDemo, login, register, logout, setUserRole, setUserStatus, setUserBilling, setUserBillingMulti, setUserAffiliate, setUserSubPrice, setUserMonthPrice, deleteUserRecord, resendVerification, reloadUser, payProof, submitPayProof, fetchPayProofs, fetchUserSettings, approvePayment, rejectPayment, setUserReferredBy, setUserReopenPerm, recordAffiliatePayout, deleteAffiliatePayout };
+  const ctx = { brands: effBrands, sessions: effSessions, claims, data, isBrand, company, team, saveBrandTeam, saveCompanyProfile, setMemberStatus, deleteMember, verifySessions, addAdjustment, deleteAdjustment, recordPayout, deletePayout, setHostTerms, scheduleSlots, setSlotRequest, requestSlotChange, dismissRequest, settings, setSettings, saveSettings, cloud, upsertSession, deleteSession, addBrand, updateBrand, deleteBrand, createClaim, markClaimPaid, reopenClaim, setClaimAdjustment, setPage, flash, isAdmin, authUser, profile, users, markTutorialSeen, demo, exitDemo, login, register, logout, setUserRole, setUserStatus, setUserBilling, setUserBillingMulti, setUserAffiliate, setUserSubPrice, setUserMonthPrice, deleteUserRecord, resendVerification, reloadUser, payProof, submitPayProof, fetchPayProofs, fetchUserSettings, approvePayment, rejectPayment, setUserReferredBy, setUserReopenPerm, recordAffiliatePayout, deleteAffiliatePayout };
 
   if (USE_FB && !demo) {
     if (!authReady) return <FullLoader text="Memuatkan…" />;
@@ -1588,6 +1612,7 @@ export default function HostIncome() {
           {isBrand ? (
             <>
               {page === "dashboard" && <TeamPage ctx={ctx} />}
+              {page === "team-jadual" && <TeamSchedulePage ctx={ctx} />}
               {page === "team-ahli" && <TeamMembersPage ctx={ctx} />}
               {page === "team-tetapan" && <CompanySettingsPage ctx={ctx} />}
             </>
@@ -1614,7 +1639,7 @@ export default function HostIncome() {
 
       {/* MOBILE BOTTOM NAV */}
       <nav className="no-print fixed inset-x-0 bottom-0 z-40 flex items-center justify-around border-t bg-white/95 px-1 py-1.5 backdrop-blur lg:hidden" style={{ borderColor: "#EEF0F4" }}>
-        {NAV.filter((n) => ["dashboard", "jadual", "claim", "invoice", "tetapan", "team-ahli", "team-tetapan", "langganan"].includes(n.id)).slice(0, 5).map(({ id, label, Icon }) => {
+        {NAV.filter((n) => ["dashboard", "jadual", "claim", "invoice", "tetapan", "team-jadual", "team-ahli", "team-tetapan", "langganan"].includes(n.id)).slice(0, 5).map(({ id, label, Icon }) => {
           const active = page === id;
           return (
             <button key={id} onClick={() => setPage(id)} className="flex flex-1 flex-col items-center gap-0.5 rounded-xl py-1.5 text-[10px] font-bold transition-colors" style={{ color: active ? PURPLE : "#94A3B8" }}>
@@ -1850,6 +1875,24 @@ function JadualMingguan({ ctx }) {
     if (mode === "month") setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + dir, 1));
     else setCursor(addDays(cursor, dir * (mode === "2week" ? 14 : 7)));
   }
+  // Slot dari syarikat: ubah tarikh/masa atau padam → permintaan kelulusan; field lain (status, sales, nota) terus disimpan.
+  function saveSlot(o, orig) {
+    if (orig && orig.fromCompany) {
+      const keep = { fromCompany: orig.fromCompany, schedVer: orig.schedVer ?? null };
+      const timeChanged = o.date !== orig.date || o.start !== orig.start || o.end !== orig.end;
+      if (timeChanged) {
+        upsertSession({ ...o, ...keep, date: orig.date, start: orig.start, end: orig.end, hours: orig.hours, income: orig.hours * o.rate + Number(o.commission || 0) });
+        ctx.requestSlotChange(orig, { type: "change", date: o.date, start: o.start, end: o.end });
+        return;
+      }
+      upsertSession({ ...o, ...keep }); flash("Laporan slot disimpan!"); return;
+    }
+    upsertSession(o); flash("Laporan slot disimpan!");
+  }
+  function removeSlot(orig, id) {
+    if (orig && orig.fromCompany) { if (confirm("Slot ini ditetapkan oleh syarikat. Hantar permintaan BATAL untuk kelulusan syarikat?")) ctx.requestSlotChange(orig, { type: "cancel" }); return; }
+    deleteSession(id);
+  }
   function openEdit(s) { if (data.lockedSessionIds.has(s.id)) { flash(s.teamPaid ? "Slot dikunci — sudah dibayar oleh syarikat." : s.teamStatus === "verified" ? "Slot dikunci — sudah disahkan oleh syarikat. Minta syarikat batalkan pengesahan untuk edit." : "Slot dikunci (dalam invois). Buka semula invois di halaman Invoice untuk edit."); return; } setDayView(null); setModal({ date: s.date, session: s }); }
   function openAdd(date) {
     if (brands.length === 0) { flash("Daftar brand dahulu di halaman Brand."); return; }
@@ -1867,17 +1910,22 @@ function JadualMingguan({ ctx }) {
     if (srcList.length === 0) { flash("Tiada slot untuk disalin."); return; }
     const existing = sessions.filter((s) => s.date === tgtDate).length;
     let added = 0;
+    const placed = sessions.filter((x) => x.date === tgtDate).map((x) => ({ ...x })); let clashes = 0;
     srcList.forEach((s, idx) => {
       if (existing + added >= maxSlots) return;
+      if (findOverlap({ date: tgtDate, start: s.start, end: s.end }, placed, null)) { clashes++; return; }
+      placed.push({ id: "tmp" + idx, date: tgtDate, start: s.start, end: s.end });
       const b = brands.find((x) => x.id === s.brandId); const r = rateForDate(b, tgtDate);
       upsertSession({ id: "s" + Date.now() + "_" + idx, date: tgtDate, brandId: s.brandId, brand: s.brand, start: s.start, end: s.end, hours: s.hours, rate: r, commission: 0, sales: 0, kpi: s.kpi, note: s.note, income: s.hours * r, status: "Belum Live" });
       added++;
     });
-    flash(`${added} slot disalin ke ${fmtDateShort(tgtDate)}.`); setCopyTo(""); setDayView(null);
+    flash(`${added} slot disalin ke ${fmtDateShort(tgtDate)}.${clashes ? ` ${clashes} dilangkau (bertindih).` : ""}`); setCopyTo(""); setDayView(null);
   }
   function copyOneSlot(s, tgtDate) {
     const existing = sessions.filter((x) => x.date === tgtDate).length;
     if (existing >= maxSlots) { flash(`Maksimum ${maxSlots} slot sehari.`); return; }
+    const clash = findOverlap({ date: tgtDate, start: s.start, end: s.end }, sessions, null);
+    if (clash) { flash(`Bertindih dengan ${clash.brand} ${clash.start}–${clash.end}.`); return; }
     const b = brands.find((x) => x.id === s.brandId); const r = rateForDate(b, tgtDate);
     upsertSession({ id: "s" + Date.now() + "_" + Math.floor(Math.random() * 1000), date: tgtDate, brandId: s.brandId, brand: s.brand, start: s.start, end: s.end, hours: s.hours, rate: r, commission: 0, sales: 0, kpi: s.kpi, note: s.note, income: s.hours * r, status: "Belum Live" });
     flash("1 slot disalin.");
@@ -1889,6 +1937,7 @@ function JadualMingguan({ ctx }) {
 
   return (
     <>
+      <HostTeamNotices ctx={ctx} />
       <PageHead title="Jadual Host" subtitle="Klik hari untuk lihat / tambah slot"
         right={
           <div className="flex flex-wrap items-center gap-2">
@@ -1959,6 +2008,7 @@ function JadualMingguan({ ctx }) {
                     return (
                       <button key={s.id} onClick={() => openEdit(s)} className="rounded-lg border p-1.5 pl-2 text-left transition-all" style={{ borderColor: isDone(s) ? "#BBF7D0" : "#FDE68A", borderLeft: `3px solid ${isDone(s) ? "#16A34A" : "#F59E0B"}`, background: isDone(s) ? "#F0FDF4" : "#FFFBEB" }}>
                         <div className="flex items-center gap-1"><Dot color={col} size={7} /><span className="truncate text-[11px] font-semibold leading-tight">{s.brand}</span>{locked && <Lock size={9} style={{ color: SUB }} />}</div>
+                        {s.fromCompany && <p className="text-[9px] font-bold" style={{ color: s.teamReq && s.teamReq.status === "rejected" ? "#DC2626" : s.teamReq ? "#B45309" : PURPLE }}>{s.teamReq && s.teamReq.type !== "conflict" ? (s.teamReq.status === "rejected" ? "Permintaan ditolak" : "Menunggu kelulusan") : "Dijadual syarikat"}</p>}
                         <div className="mt-0.5 flex items-center justify-between text-[11px]"><span style={{ color: "#475569" }}>{fmtTimeShort(s.start)}-{fmtTimeShort(s.end)}</span>{isDone(s) ? <span className="inline-flex items-center gap-0.5 font-bold" style={{ color: "#15803D" }}><CheckCircle2 size={10} />{RM(s.income).replace(".00", "")}</span> : <span className="inline-flex items-center gap-0.5 font-bold" style={{ color: "#B45309" }}><span className="h-1.5 w-1.5 animate-pulse rounded-full" style={{ background: "#F59E0B" }} />Live</span>}</div>
                       </button>
                     );
@@ -2027,11 +2077,11 @@ function JadualMingguan({ ctx }) {
         );
       })()}
 
-      {modal && <SlotModal init={modal} brands={brands} settings={settings} onClose={() => setModal(null)} onSave={(o) => { upsertSession(o); flash("Laporan slot disimpan!"); setModal(null); }} onDelete={(id) => { deleteSession(id); setModal(null); }} onDuplicate={(o) => { upsertSession(o); flash("Slot diduplikat ke " + fmtDateShort(o.date) + "."); setModal(null); }} flash={flash} />}
+      {modal && <SlotModal init={modal} brands={brands} settings={settings} sessions={sessions} onClose={() => setModal(null)} onSave={(o) => { saveSlot(o, modal.session); setModal(null); }} onDelete={(id) => { removeSlot(modal.session, id); setModal(null); }} onDuplicate={(o) => { upsertSession(o); flash("Slot diduplikat ke " + fmtDateShort(o.date) + "."); setModal(null); }} flash={flash} />}
     </>
   );
 }
-function SlotModal({ init, brands, settings, onClose, onSave, onDelete, onDuplicate, flash }) {
+function SlotModal({ init, brands, settings, sessions = [], onClose, onSave, onDelete, onDuplicate, flash }) {
   const editing = !!init.session;
   const [f, setF] = useState(() => ({
     id: init.session?.id, date: init.date, brandId: init.session?.brandId ?? brands[0]?.id ?? "",
@@ -2051,6 +2101,8 @@ function SlotModal({ init, brands, settings, onClose, onSave, onDelete, onDuplic
   function save() {
     if (!brand) { flash("Sila pilih brand."); return; }
     if (hours <= 0) { flash("Masa tamat mesti selepas masa mula."); return; }
+    const clash = findOverlap({ date: f.date, start: f.start, end: f.end }, sessions, f.id);
+    if (clash) { flash(`Bertindih dengan ${clash.brand} ${fmtTimeShort(clash.start)}–${fmtTimeShort(clash.end)}. Slot tidak boleh bertindih.`); return; }
     onSave({ id: f.id, date: f.date, brandId: brand.id, brand: brand.name, start: f.start, end: f.end, hours, rate, commission: commissionVal, sales: Number(f.sales || 0), kpi: f.kpi, note: f.note, income: total, status: f.status });
   }
 
@@ -2060,6 +2112,7 @@ function SlotModal({ init, brands, settings, onClose, onSave, onDelete, onDuplic
         <div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-xl" style={{ background: LAV }}><Tag size={18} style={{ color: PURPLE }} /></span><div><h3 className="text-base font-bold">{editing ? "Kemaskini Slot" : "Tambah Slot"}</h3><p className="text-xs" style={{ color: SUB }}>{fmtDate(f.date)}</p></div></div>
         <button onClick={onClose} className="rounded-lg p-1.5" style={{ color: SUB }}><X size={18} /></button>
       </div>
+      {init.session && init.session.fromCompany && <div className="mt-4 rounded-xl border p-3 text-xs" style={{ borderColor: "#E4E0F5", background: LAV, color: "#475569" }}><b style={{ color: PURPLE }}>Slot ini dijadualkan oleh syarikat.</b> Anda boleh tanda Selesai & isi sales terus. Tukar tarikh/masa atau padam akan dihantar sebagai permintaan untuk kelulusan syarikat.{init.session.teamReq && init.session.teamReq.type !== "conflict" && <p className="mt-1 font-bold" style={{ color: init.session.teamReq.status === "rejected" ? "#DC2626" : "#B45309" }}>{init.session.teamReq.status === "rejected" ? "Permintaan terakhir anda DITOLAK." : `Permintaan ${init.session.teamReq.type === "cancel" ? "batal" : `tukar ke ${fmtDateShort(init.session.teamReq.date)} ${init.session.teamReq.start}–${init.session.teamReq.end}`} sedang menunggu kelulusan.`}</p>}</div>}
       <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="sm:col-span-2"><Field label="Company / Brand">
           <Select value={f.brandId} onChange={(v) => setF({ ...f, brandId: v })}>
@@ -3345,5 +3398,440 @@ function HostTeamPayments({ ctx }) {
         })}
       </div>
     </Panel>
+  );
+}
+
+/* ============================================================ 14. JADUAL TEAM — helper */
+// Rancang tulisan untuk segerakkan jadual brand → jadual host. Pulangkan patch multi-path (kosong jika tiada perubahan).
+function planScheduleSync(team, sessions, effBrands, uid) {
+  const patch = {}; const working = [...sessions];
+  Object.entries(team).forEach(([cid, t]) => {
+    if (!t.member || t.member.status !== "active" || !t.scheduleLoaded || t.scheduleErr || !t.requestsLoaded || t.requestsErr) return;
+    const lb = effBrands.find((b) => b.companyId === cid && b.controlled); if (!lb) return;
+    const sched = t.schedule || {}; const reqs = t.requests || {};
+    const paid = new Set(Object.values(t.payouts || {}).flatMap((p) => p.sessionIds || []));
+    const locked = (id) => !!(((t.verify || {})[id] && t.verify[id].status === "verified") || paid.has(id));
+    const reqPath = (id) => `${FB_ROOT}/companies/${cid}/requests/${uid}/${id}`;
+    Object.entries(sched).forEach(([id, sc]) => {
+      const s = working.find((x) => x.id === id);
+      if (s && (s.schedVer === sc.ver || locked(id))) return;
+      const r = reqs[id];
+      if (r && r.type === "conflict" && r.ver === sc.ver) return;
+      const clash = findOverlap({ date: sc.date, start: sc.start, end: sc.end }, working, id);
+      if (clash) { patch[reqPath(id)] = { type: "conflict", status: "pending", ver: sc.ver, note: `Bertindih dengan ${clash.brand || "slot lain"} ${clash.start}–${clash.end}`, at: iso(new Date()) }; return; }
+      const hours = durHours(sc.start, sc.end); const rate = rateForDate(lb, sc.date);
+      const base = s ? { ...s } : { id, brandId: lb.id, brand: lb.name, commission: 0, sales: 0, kpi: false, status: "Belum Live" };
+      const ns = { ...base, date: sc.date, start: sc.start, end: sc.end, hours, rate, note: sc.note || base.note || "", income: hours * rate + Number(base.commission || 0), fromCompany: cid, schedVer: sc.ver };
+      patch[`${FB_ROOT}/data/${uid}/sessions/${id}`] = ns;
+      const idx = working.findIndex((x) => x.id === id); if (idx >= 0) working[idx] = ns; else working.push(ns);
+      if (r && r.type === "conflict") patch[reqPath(id)] = null;
+    });
+    // brand batalkan slot → buang dari jadual host (kecuali sudah disahkan/dibayar)
+    sessions.filter((s) => s.fromCompany === cid && !sched[s.id] && !locked(s.id)).forEach((s) => {
+      patch[`${FB_ROOT}/data/${uid}/sessions/${s.id}`] = null;
+      if (reqs[s.id]) patch[reqPath(s.id)] = null;
+    });
+  });
+  return patch;
+}
+
+const toMin = (t) => { const [h, m] = String(t || "0:0").split(":").map(Number); return (h || 0) * 60 + (m || 0); };
+// Cari slot lain pada tarikh sama yang bertindih masa (hujung = mula dibenarkan, cth 10–12 & 12–14 OK).
+function findOverlap(slot, list, selfId) {
+  return (list || []).find((x) => x && x.id !== selfId && x.date === slot.date && x.start && x.end && toMin(slot.start) < toMin(x.end) && toMin(x.start) < toMin(slot.end));
+}
+function genSlotId() { return "bs" + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36); }
+// Semua slot seorang host bagi brand ini (sisi brand): salinan dari host + slot yang brand tetapkan.
+function brandHostSlots(company, hostUid) {
+  const mirror = ((company && company.sessions) || {})[hostUid] || {};
+  const sched = ((company && company.schedule) || {})[hostUid] || {};
+  const reqs = ((company && company.requests) || {})[hostUid] || {};
+  const ver = ((company && company.verify) || {})[hostUid] || {};
+  const paidS = new Set(Object.values(((company && company.payouts) || {})[hostUid] || {}).flatMap((x) => x.sessionIds || []));
+  const ids = new Set([...Object.keys(mirror), ...Object.keys(sched)]);
+  return [...ids].map((id) => {
+    const m = mirror[id], sc = sched[id], r = reqs[id];
+    let slot = m ? { ...m } : { ...sc, status: "Belum Live", hours: durHours(sc.start, sc.end) };
+    let pendingSync = !m;
+    if (sc && m && (sc.date !== m.date || sc.start !== m.start || sc.end !== m.end)) { slot = { ...slot, date: sc.date, start: sc.start, end: sc.end, hours: durHours(sc.start, sc.end) }; pendingSync = true; }
+    const conflict = !!(r && r.type === "conflict" && sc && r.ver === sc.ver);
+    const req = r && r.type !== "conflict" && sc ? r : null;
+    return { ...slot, id, hostUid, assigned: !!sc, sched: sc || null, req, conflict, pendingSync, vstatus: ver[id] ? ver[id].status : null, paid: paidS.has(id) };
+  });
+}
+function parseCSV(text) {
+  text = String(text || "").replace(/^﻿/, "");
+  const head = text.split(/\r?\n/).find((l) => /tarikh|date/i.test(l)) || text.split(/\r?\n/)[0] || "";
+  const delim = head.split(";").length > head.split(",").length ? ";" : (head.includes("\t") && !head.includes(",") ? "\t" : ",");
+  const rows = []; let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === delim) { row.push(cell); cell = ""; }
+    else if (ch === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; }
+    else if (ch !== "\r") cell += ch;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+function parseTimeFlex(v) {
+  const t = String(v || "").trim().toLowerCase().replace(/\s+/g, ""); if (!t) return null;
+  let m = t.match(/^(\d{1,2})(?:[:.](\d{2}))?(?::\d{2})?(am|pm|a|p)?$/);
+  if (!m) { const m2 = t.match(/^(\d{2})(\d{2})$/); if (m2) m = [t, m2[1], m2[2], undefined]; }
+  if (!m) return null;
+  let h = Number(m[1]); const mi = Number(m[2] || 0); const ap = m[3];
+  if (ap) { if (h < 1 || h > 12) return null; if (ap[0] === "p" && h !== 12) h += 12; if (ap[0] === "a" && h === 12) h = 0; }
+  if (h > 23 || mi > 59) return null;
+  return `${pad(h)}:${pad(mi)}`;
+}
+function parseDateFlex(v) {
+  const t = String(v || "").trim(); let y, mo, d, mm;
+  if ((mm = t.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/))) { y = +mm[1]; mo = +mm[2]; d = +mm[3]; }
+  else if ((mm = t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/))) { d = +mm[1]; mo = +mm[2]; y = +mm[3]; if (y < 100) y += 2000; }
+  else return null;
+  const dt = new Date(y, mo - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
+  return iso(dt);
+}
+// Baca CSV jadual → baris dengan status OK / ralat. existingFor(uid) = slot sedia ada host itu.
+function parseScheduleCSV(text, members, existingFor) {
+  const rows = parseCSV(text);
+  const hi = rows.findIndex((r) => r.some((c) => /^(tarikh|date)$/i.test(String(c).trim())));
+  const header = hi >= 0 ? rows[hi].map((c) => String(c).trim().toLowerCase()) : ["tarikh", "hari", "email host", "nama host", "mula", "tamat", "nota"];
+  const col = (...keys) => header.findIndex((h) => keys.some((k) => h.includes(k)));
+  const cDate = col("tarikh", "date"), cEmail = col("email"), cName = col("nama", "name"), cStart = col("mula", "start"), cEnd = col("tamat", "end"), cNote = col("nota", "note");
+  const byEmail = {}, byName = {};
+  members.forEach((m) => { if (m.email) byEmail[String(m.email).toLowerCase()] = m; if (m.name) byName[String(m.name).trim().toLowerCase()] = m; });
+  const placed = {}; const out = [];
+  rows.slice(hi >= 0 ? hi + 1 : 0).forEach((r, i) => {
+    const get = (c) => (c >= 0 && r[c] != null ? String(r[c]).trim() : "");
+    if (!r.length || r.every((c) => !String(c).trim()) || get(0).startsWith("#")) return;
+    const rawS = get(cStart), rawE = get(cEnd);
+    if (!rawS && !rawE) return; // baris kosong template
+    const line = (hi >= 0 ? hi + 2 : 1) + i;
+    const host = byEmail[get(cEmail).toLowerCase()] || byName[get(cName).toLowerCase()];
+    const date = parseDateFlex(get(cDate)), start = parseTimeFlex(rawS), end = parseTimeFlex(rawE);
+    const item = { line, host, hostLabel: host ? (host.name || host.email) : (get(cEmail) || get(cName) || "?"), date, start, end, note: get(cNote), raw: { date: get(cDate), start: rawS, end: rawE } };
+    let err = "";
+    if (!host) err = "Host tidak dijumpai (semak email)";
+    else if (!date) err = `Tarikh tidak sah "${item.raw.date}"`;
+    else if (!start || !end) err = "Masa tidak sah";
+    else if (toMin(end) <= toMin(start)) err = "Masa tamat mesti selepas mula";
+    else {
+      const ex = findOverlap({ date, start, end }, existingFor(host.uid), null);
+      const dup = findOverlap({ date, start, end }, placed[host.uid] || [], null);
+      if (ex) err = `Bertindih dengan slot sedia ada ${ex.start}–${ex.end}`;
+      else if (dup) err = `Bertindih dengan baris lain dalam fail (${dup.start}–${dup.end})`;
+    }
+    if (!err) (placed[host.uid] ||= []).push({ id: "f" + line, date, start, end });
+    out.push({ ...item, err });
+  });
+  return out;
+}
+function teamMembersActive(company) {
+  return Object.entries((company && company.members) || {}).map(([uid, m]) => ({ uid, ...m })).filter((m) => m.status === "active").sort((a, b) => (a.name || a.email || "").localeCompare(b.name || b.email || ""));
+}
+
+/* ============================================================ 15. BRAND — JADUAL TEAM */
+function TeamSchedulePage({ ctx }) {
+  const { company, scheduleSlots, setSlotRequest, flash, setPage } = ctx;
+  const [mode, setMode] = useState("week");
+  const [cursor, setCursor] = useState(iso(TODAY));
+  const [hostF, setHostF] = useState("all");
+  const [slotModal, setSlotModal] = useState(null);
+  const [dayView, setDayView] = useState(null);
+  const [bulk, setBulk] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const p = company && company.profile;
+  if (company === null) return <><PageHead title="Jadual Team" /><Panel><p className="py-8 text-center text-sm" style={{ color: SUB }}>Memuatkan…</p></Panel></>;
+  if (!p) return <><PageHead title="Jadual Team" /><Panel><div className="py-8 text-center text-sm" style={{ color: SUB }}>Sediakan profil syarikat dahulu. <button onClick={() => setPage("team-tetapan")} className="font-bold" style={{ color: PURPLE }}>Tetapan Syarikat →</button></div></Panel></>;
+
+  const ws = Number(p.weekStart ?? 1);
+  const members = teamMembersActive(company);
+  const colorOf = Object.fromEntries(members.map((m, i) => [m.uid, PALETTE[i % PALETTE.length]]));
+  const nameOf = Object.fromEntries(members.map((m) => [m.uid, m.name || m.email]));
+  const allSlots = members.flatMap((m) => brandHostSlots(company, m.uid).map((x) => ({ ...x, hostName: nameOf[m.uid], color: colorOf[m.uid] })));
+  const shown = hostF === "all" ? allSlots : allSlots.filter((x) => x.hostUid === hostF);
+
+  const cur = parseISO(cursor);
+  const gridStart = mode === "month" ? cycleStart(iso(new Date(cur.getFullYear(), cur.getMonth(), 1)), ws) : cycleStart(cursor, ws);
+  const count = mode === "month" ? 42 : 7;
+  const days = Array.from({ length: count }, (_, i) => { const d = addDays(parseISO(gridStart), i); const ds = iso(d); return { ds, d, list: shown.filter((x) => x.date === ds).sort((a, b) => a.start.localeCompare(b.start)) }; });
+  const weekEnd = iso(addDays(parseISO(gridStart), 6));
+  const label = mode === "month" ? `${MONTHS_FULL[cur.getMonth()]} ${cur.getFullYear()}` : rangeLabel(gridStart, weekEnd);
+  const shift = (dir) => setCursor(mode === "month" ? iso(new Date(cur.getFullYear(), cur.getMonth() + dir, 1)) : iso(addDays(cur, 7 * dir)));
+  const headers = Array.from({ length: 7 }, (_, i) => DAYS_SHORT[(ws + i) % 7]);
+
+  // permintaan host + konflik
+  const reqList = members.flatMap((m) => brandHostSlots(company, m.uid).filter((x) => (x.req && x.req.status === "pending") || x.conflict).map((x) => ({ ...x, hostName: nameOf[m.uid] })));
+  async function approve(x) {
+    const r = x.req;
+    if (r.type === "cancel") { await scheduleSlots(x.hostUid, { [x.id]: null }); await setSlotRequest(x.hostUid, x.id, null); flash("Permintaan batal diluluskan."); return; }
+    const clash = findOverlap({ date: r.date, start: r.start, end: r.end }, brandHostSlots(company, x.hostUid), x.id);
+    if (clash) { flash(`Tak boleh lulus — bertindih dengan slot ${clash.start}–${clash.end}.`); return; }
+    await scheduleSlots(x.hostUid, { [x.id]: { date: r.date, start: r.start, end: r.end, note: (x.sched && x.sched.note) || "" } });
+    await setSlotRequest(x.hostUid, x.id, null); flash("Perubahan diluluskan.");
+  }
+  function reject(x) { setSlotRequest(x.hostUid, x.id, { ...x.req, status: "rejected", decidedAt: iso(new Date()) }); flash("Permintaan ditolak."); }
+  async function cancelSlot(x) { await scheduleSlots(x.hostUid, { [x.id]: null }); await setSlotRequest(x.hostUid, x.id, null); flash("Slot dibatalkan."); }
+
+  async function copyPrevWeek() {
+    const srcS = iso(addDays(parseISO(gridStart), -7)), srcE = iso(addDays(parseISO(gridStart), -1));
+    let n = 0, skip = 0; const plan = {};
+    members.filter((m) => hostF === "all" || m.uid === hostF).forEach((m) => {
+      const existing = brandHostSlots(company, m.uid);
+      const placed = existing.filter((x) => x.date >= gridStart && x.date <= weekEnd);
+      existing.filter((x) => x.date >= srcS && x.date <= srcE && !x.conflict).forEach((x) => {
+        const cand = { date: iso(addDays(parseISO(x.date), 7)), start: x.start, end: x.end };
+        if (findOverlap(cand, placed, null)) { skip++; return; }
+        const id = genSlotId() + n; placed.push({ id, ...cand }); (plan[m.uid] ||= {})[id] = { ...cand, note: (x.sched && x.sched.note) || x.note || "" }; n++;
+      });
+    });
+    if (n === 0) { flash(skip ? `Semua ${skip} slot minggu lepas bertindih dengan jadual minggu ini.` : "Tiada slot minggu lepas untuk disalin."); return; }
+    if (!confirm(`Salin ${n} slot dari ${rangeLabel(srcS, srcE)} ke ${rangeLabel(gridStart, weekEnd)}?${skip ? `\n${skip} slot dilangkau kerana bertindih.` : ""}`)) return;
+    setBusy(true); try { for (const [uid, map] of Object.entries(plan)) await scheduleSlots(uid, map); flash(`${n} slot disalin ke jadual host.`); } catch (e) { console.error(e); flash("Gagal salin jadual."); } setBusy(false);
+  }
+
+  const SlotChip = ({ x, compact }) => {
+    const done = x.status === "Selesai";
+    const tag = x.conflict ? ["#DC2626", "Bertindih — host tak terima"] : x.req ? ["#B45309", x.req.type === "cancel" ? "Host minta batal" : "Host minta tukar"] : x.pendingSync ? [SUB, "Menunggu host buka app"] : x.paid ? ["#1D4ED8", "Dibayar"] : x.vstatus === "verified" ? ["#15803D", "Disahkan"] : done ? ["#15803D", "Selesai"] : null;
+    return (
+      <button onClick={(e) => { e.stopPropagation(); setSlotModal({ slot: x }); }} className="w-full rounded-lg border p-1.5 pl-2 text-left" style={{ borderColor: x.conflict ? "#FECACA" : "#EEF0F4", borderLeft: `3px solid ${x.color}`, background: x.conflict ? "#FEF2F2" : done ? "#F0FDF4" : "#fff" }}>
+        <div className="flex items-center gap-1"><Dot color={x.color} size={7} /><span className="truncate text-[11px] font-bold">{x.hostName}</span>{!x.assigned && <span className="text-[9px]" style={{ color: SUB }}>(host)</span>}</div>
+        <p className="text-[11px]" style={{ color: "#475569" }}>{fmtTimeShort(x.start)}–{fmtTimeShort(x.end)}</p>
+        {!compact && tag && <p className="text-[9px] font-bold" style={{ color: tag[0] }}>{tag[1]}</p>}
+      </button>
+    );
+  };
+
+  return (
+    <>
+      <PageHead title="Jadual Team" subtitle="Lihat & tetapkan jadual live semua host. Slot yang anda set terus masuk ke jadual host."
+        right={<div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 rounded-xl border bg-white p-1" style={{ borderColor: "#EEF0F4" }}>{[["week", "Minggu"], ["month", "Bulan"]].map(([id, t]) => <button key={id} onClick={() => setMode(id)} className="rounded-lg px-3 py-1.5 text-xs font-bold" style={mode === id ? { background: PURPLE, color: "#fff" } : { color: SUB }}>{t}</button>)}</div>
+          <button onClick={() => shift(-1)} className="rounded-xl border bg-white p-2.5" style={{ borderColor: "#EEF0F4" }}><ChevronLeft size={16} style={{ color: PURPLE }} /></button>
+          <div className="min-w-[150px] rounded-xl border bg-white px-3 py-2 text-center text-sm font-semibold" style={{ borderColor: "#EEF0F4" }}>{label}</div>
+          <button onClick={() => shift(1)} className="rounded-xl border bg-white p-2.5" style={{ borderColor: "#EEF0F4" }}><ChevronRight size={16} style={{ color: PURPLE }} /></button>
+          <button onClick={() => setCursor(iso(TODAY))} className="rounded-xl px-3 py-2 text-sm font-bold text-white" style={{ background: PURPLE }}>Hari Ini</button>
+        </div>} />
+
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <select value={hostF} onChange={(e) => setHostF(e.target.value)} className="rounded-xl border bg-white px-3 py-2 text-sm outline-none" style={{ borderColor: "#EEF0F4" }}><option value="all">Semua host ({members.length})</option>{members.map((m) => <option key={m.uid} value={m.uid}>{m.name || m.email}</option>)}</select>
+        <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold" style={{ color: "#475569" }}>{members.map((m) => <span key={m.uid} className="inline-flex items-center gap-1"><Dot color={colorOf[m.uid]} size={8} />{m.name || m.email}</span>)}</div>
+        <div className="ml-auto flex flex-wrap gap-2">
+          <button onClick={() => setSlotModal({ date: iso(TODAY) < gridStart ? gridStart : iso(TODAY) })} disabled={!members.length} className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-white disabled:opacity-40" style={{ background: PURPLE }}><Plus size={14} /> Slot</button>
+          {mode === "week" && <button disabled={busy || !members.length} onClick={copyPrevWeek} className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold disabled:opacity-40" style={{ borderColor: "#EEF0F4", color: PURPLE }}><Copy size={14} /> Salin minggu lepas</button>}
+          <button disabled={!members.length} onClick={() => setBulk(true)} className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold disabled:opacity-40" style={{ borderColor: "#EEF0F4", color: PURPLE }}><Upload size={14} /> Bulk Upload (CSV)</button>
+        </div>
+      </div>
+
+      {reqList.length > 0 && (
+        <Panel className="mb-4" title={`Perlu Tindakan (${reqList.length})`}>
+          <div className="flex flex-col gap-2">
+            {reqList.map((x) => (
+              <div key={x.hostUid + x.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm" style={{ borderColor: x.conflict ? "#FECACA" : "#FDE68A", background: x.conflict ? "#FEF2F2" : "#FFFBEB" }}>
+                <div className="min-w-0">
+                  <p className="font-bold">{x.hostName}</p>
+                  {x.conflict ? <p className="text-xs" style={{ color: "#DC2626" }}>Slot {fmtDateShort(x.date)} {x.start}–{x.end} tidak masuk ke jadual host — {(((company.requests || {})[x.hostUid] || {})[x.id] || {}).note || "bertindih dengan slot lain"}. Sila tukar masa atau batal.</p>
+                    : x.req.type === "cancel" ? <p className="text-xs">Minta <b>BATAL</b> slot {fmtDateShort(x.date)} {x.start}–{x.end}</p>
+                    : <p className="text-xs">Minta tukar {fmtDateShort(x.date)} {x.start}–{x.end} → <b>{fmtDateShort(x.req.date)} {x.req.start}–{x.req.end}</b></p>}
+                </div>
+                <div className="flex gap-1.5">
+                  {x.conflict ? <><button onClick={() => setSlotModal({ slot: x })} className="rounded-lg px-3 py-1.5 text-xs font-bold text-white" style={{ background: PURPLE }}>Tukar masa</button><button onClick={() => cancelSlot(x)} className="rounded-lg border px-3 py-1.5 text-xs font-bold" style={{ borderColor: "#FECACA", color: "#DC2626" }}>Batal slot</button></>
+                    : <><button onClick={() => approve(x)} className="rounded-lg px-3 py-1.5 text-xs font-bold text-white" style={{ background: "#16A34A" }}>Lulus</button><button onClick={() => reject(x)} className="rounded-lg border px-3 py-1.5 text-xs font-bold" style={{ borderColor: "#FECACA", color: "#DC2626" }}>Tolak</button></>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </Panel>
+      )}
+
+      {members.length === 0 ? <Panel><p className="py-8 text-center text-sm" style={{ color: SUB }}>Belum ada host aktif. <button onClick={() => setPage("team-ahli")} className="font-bold" style={{ color: PURPLE }}>Ahli Team →</button></p></Panel> : mode === "week" ? (
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 xl:grid-cols-7">
+          {days.map((day) => (
+            <div key={day.ds} className="flex flex-col rounded-xl border bg-white p-2.5" style={{ borderColor: day.ds === iso(TODAY) ? "#C4B5FD" : "#EEF0F4", minHeight: 160 }}>
+              <p className="text-xs font-bold" style={{ color: day.ds === iso(TODAY) ? PURPLE : INK }}>{DAYS_SHORT[day.d.getDay()]} <span className="font-normal" style={{ color: SUB }}>{day.d.getDate()} {MONTHS_MS[day.d.getMonth()]}</span></p>
+              <div className="mt-2 flex flex-1 flex-col gap-1.5">
+                {day.list.map((x) => <SlotChip key={x.hostUid + x.id} x={x} />)}
+                <button onClick={() => setSlotModal({ date: day.ds, hostUid: hostF !== "all" ? hostF : undefined })} className="flex items-center justify-center gap-1 rounded-lg border border-dashed py-1.5 text-[11px] font-semibold" style={{ borderColor: "#E4E0F5", color: PURPLE }}><Plus size={12} /> Slot</button>
+              </div>
+              <p className="mt-2 border-t pt-1.5 text-[11px] font-semibold" style={{ borderColor: "#F1F0F6", color: SUB }}>{day.list.length} slot · {H(day.list.reduce((a, x) => a + (x.hours || 0), 0))}j</p>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <>
+          <div className="mb-1.5 grid grid-cols-7 gap-1.5">{headers.map((h) => <div key={h} className="text-center text-[11px] font-bold" style={{ color: SUB }}>{h}</div>)}</div>
+          <div className="grid grid-cols-7 gap-1.5">
+            {days.map((day) => (
+              <button key={day.ds} onClick={() => setDayView(day.ds)} className="flex flex-col rounded-xl border bg-white p-2 text-left hover:shadow-md" style={{ borderColor: day.ds === iso(TODAY) ? "#C4B5FD" : "#EEF0F4", minHeight: 84, opacity: day.d.getMonth() === cur.getMonth() ? 1 : 0.45 }}>
+                <span className="text-xs font-bold">{day.d.getDate()}</span>
+                {day.list.length > 0 && <><span className="mt-auto text-[11px] font-bold" style={{ color: PURPLE }}>{day.list.length} slot</span><div className="mt-0.5 flex flex-wrap gap-0.5">{day.list.slice(0, 8).map((x) => <Dot key={x.hostUid + x.id} color={x.conflict ? "#DC2626" : x.color} size={7} />)}</div></>}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      {dayView && (() => {
+        const list = shown.filter((x) => x.date === dayView).sort((a, b) => a.start.localeCompare(b.start));
+        return (
+          <Modal onClose={() => setDayView(null)}>
+            <div className="mb-3 flex items-center justify-between"><h3 className="text-base font-bold">{fmtDate(dayView)}</h3><button onClick={() => setDayView(null)} className="rounded-lg p-1.5" style={{ color: SUB }}><X size={18} /></button></div>
+            <div className="flex flex-col gap-1.5">{list.length === 0 ? <p className="py-4 text-center text-sm" style={{ color: SUB }}>Tiada slot.</p> : list.map((x) => <SlotChip key={x.hostUid + x.id} x={x} />)}</div>
+            <button onClick={() => { setSlotModal({ date: dayView, hostUid: hostF !== "all" ? hostF : undefined }); setDayView(null); }} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold text-white" style={{ background: PURPLE }}><Plus size={16} /> Tambah Slot</button>
+          </Modal>
+        );
+      })()}
+      {slotModal && <BrandSlotModal ctx={ctx} init={slotModal} members={members} onClose={() => setSlotModal(null)} />}
+      {bulk && <BulkScheduleModal ctx={ctx} members={members} weekStartStr={gridStart} onClose={() => setBulk(false)} />}
+    </>
+  );
+}
+
+function BrandSlotModal({ ctx, init, members, onClose }) {
+  const { company, scheduleSlots, setSlotRequest, flash } = ctx;
+  const slot = init.slot || null;
+  const editable = !slot || (slot.assigned && slot.status !== "Selesai" && !slot.vstatus && !slot.paid);
+  const [f, setF] = useState({ hostUid: slot ? slot.hostUid : (init.hostUid || (members[0] && members[0].uid) || ""), date: slot ? slot.date : init.date, start: slot ? slot.start : "10:00", end: slot ? slot.end : "12:00", note: slot ? ((slot.sched && slot.sched.note) ?? slot.note ?? "") : "" });
+  const [busy, setBusy] = useState(false);
+  const hours = durHours(f.start, f.end);
+  const m = members.find((x) => x.uid === f.hostUid);
+  async function save() {
+    if (!f.hostUid) { flash("Pilih host."); return; }
+    if (!f.date || hours <= 0) { flash("Masa tamat mesti selepas masa mula."); return; }
+    const clash = findOverlap(f, brandHostSlots(company, f.hostUid), slot ? slot.id : null);
+    if (clash) { flash(`Bertindih dengan slot ${m ? m.name || m.email : "host"} ${fmtTimeShort(clash.start)}–${fmtTimeShort(clash.end)}. Slot tidak boleh bertindih.`); return; }
+    setBusy(true);
+    try { await scheduleSlots(f.hostUid, { [slot ? slot.id : genSlotId()]: { date: f.date, start: f.start, end: f.end, note: f.note } }); flash(slot ? "Slot dikemaskini — dihantar ke jadual host." : "Slot ditetapkan — masuk ke jadual host."); onClose(); }
+    catch (e) { console.error(e); flash("Gagal simpan slot."); }
+    setBusy(false);
+  }
+  async function cancel() {
+    if (!confirm("Batalkan slot ini? Ia akan dibuang dari jadual host.")) return;
+    await scheduleSlots(slot.hostUid, { [slot.id]: null }); if (slot.req || slot.conflict) await setSlotRequest(slot.hostUid, slot.id, null);
+    flash("Slot dibatalkan."); onClose();
+  }
+  return (
+    <Modal onClose={onClose}>
+      <div className="mb-4 flex items-center justify-between"><h3 className="text-base font-bold">{slot ? (editable ? "Ubah Slot" : "Butiran Slot") : "Tetapkan Slot Host"}</h3><button onClick={onClose} className="rounded-lg p-1.5" style={{ color: SUB }}><X size={18} /></button></div>
+      {!editable ? (
+        <div className="flex flex-col gap-2 text-sm">
+          <p><b>{(members.find((x) => x.uid === slot.hostUid) || {}).name || "Host"}</b> · {fmtDate(slot.date)} · {fmtTime(slot.start)}–{fmtTime(slot.end)} ({H(slot.hours)}j)</p>
+          <p>Status: <b>{slot.paid ? "Dibayar" : slot.vstatus === "verified" ? "Disahkan" : slot.vstatus === "rejected" ? "Ditolak" : slot.status}</b>{slot.status === "Selesai" ? ` · sales dilapor ${RM(slot.sales || 0)}` : ""}</p>
+          {slot.note && <p style={{ color: SUB }}>Nota: {slot.note}</p>}
+          <p className="rounded-xl p-3 text-xs" style={{ background: LAV, color: "#475569" }}>{!slot.assigned ? "Slot ini dibuat sendiri oleh host — hanya host boleh mengubahnya." : "Slot ini sudah selesai / disahkan — tidak boleh diubah dari jadual. Urus pengesahan di Team & Gaji."}</p>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3">
+          {slot && slot.conflict && <p className="rounded-xl p-3 text-xs font-semibold" style={{ background: "#FEF2F2", color: "#DC2626" }}>Slot ini bertindih dengan jadual lain host (brand lain) dan belum masuk ke jadual host. Tukar masa untuk hantar semula.</p>}
+          {slot && slot.req && <p className="rounded-xl p-3 text-xs font-semibold" style={{ background: "#FFFBEB", color: "#B45309" }}>Host minta {slot.req.type === "cancel" ? "batal slot ini" : `tukar ke ${fmtDateShort(slot.req.date)} ${slot.req.start}–${slot.req.end}`}. Urus di bahagian "Perlu Tindakan".</p>}
+          <Field label="Host"><Select value={f.hostUid} onChange={(v) => setF({ ...f, hostUid: v })}>{!slot && <option value="">— pilih host —</option>}{members.filter((x) => !slot || x.uid === slot.hostUid).map((x) => <option key={x.uid} value={x.uid}>{x.name || x.email}</option>)}</Select></Field>
+          <Field label="Tarikh"><Input type="date" value={f.date} onChange={(v) => setF({ ...f, date: v })} /></Field>
+          <div className="grid grid-cols-2 gap-3"><Field label="Mula"><Input type="time" value={f.start} onChange={(v) => setF({ ...f, start: v })} /></Field><Field label="Tamat"><Input type="time" value={f.end} onChange={(v) => setF({ ...f, end: v })} /></Field></div>
+          <Field label="Nota untuk host (pilihan)"><Input value={f.note} onChange={(v) => setF({ ...f, note: v })} placeholder="cth: Live produk baru, guna skrip B" /></Field>
+          <p className="text-xs" style={{ color: SUB }}>{H(hours)} jam · {m ? `rate ${RM(rateForDate({ rates: resolveHostTerms(company.profile, (company.hostTerms || {})[f.hostUid]).rates }, f.date))}/jam untuk ${m.name || m.email}` : ""}</p>
+          <div className="mt-1 flex items-center gap-2">
+            {slot && <button onClick={cancel} className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-sm font-semibold" style={{ borderColor: "#FECACA", color: "#DC2626" }}><Trash2 size={15} /> Batal Slot</button>}
+            <button disabled={busy} onClick={save} className="ml-auto inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold text-white" style={{ background: busy ? "#CBD5E1" : "linear-gradient(135deg,#7C3AED,#6D28D9)" }}><CheckCircle2 size={16} /> {slot ? "Simpan" : "Tetapkan"}</button>
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+function BulkScheduleModal({ ctx, members, weekStartStr, onClose }) {
+  const { company, scheduleSlots, flash } = ctx;
+  const p = company.profile || {};
+  const [rows, setRows] = useState(null);
+  const [fileName, setFileName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef(null);
+  const weekEnd = iso(addDays(parseISO(weekStartStr), 6));
+  function downloadTemplate() {
+    const out = [[`# Template Jadual Mingguan — ${p.name || ""} — ${rangeLabel(weekStartStr, weekEnd)}`],
+      ["# Isi lajur Mula & Tamat (cth 10:00 / 14:30 / 2:30 PM). Baris tanpa masa diabaikan. Satu host 2 slot sehari = salin baris. Jangan ubah lajur Email Host. Simpan sebagai CSV."],
+      ["Tarikh", "Hari", "Email Host", "Nama Host", "Mula", "Tamat", "Nota"]];
+    for (let i = 0; i < 7; i++) { const d = addDays(parseISO(weekStartStr), i); members.forEach((m) => out.push([iso(d), DAYS_MS[d.getDay()], m.email || "", m.name || "", "", "", ""])); }
+    downloadCSV(`Template-Jadual-${weekStartStr}.csv`, out);
+  }
+  function onFile(e) {
+    const file = e.target.files && e.target.files[0]; if (!file) return;
+    setFileName(file.name);
+    const rd = new FileReader();
+    rd.onload = () => { try { setRows(parseScheduleCSV(rd.result, members, (uid) => brandHostSlots(company, uid))); } catch (er) { console.error(er); flash("Fail tidak dapat dibaca. Pastikan format CSV."); } };
+    rd.readAsText(file); e.target.value = "";
+  }
+  const ok = (rows || []).filter((r) => !r.err), bad = (rows || []).filter((r) => r.err);
+  async function doImport() {
+    if (!ok.length) return;
+    setBusy(true);
+    const plan = {}; ok.forEach((r, i) => { (plan[r.host.uid] ||= {})[genSlotId() + i] = { date: r.date, start: r.start, end: r.end, note: r.note }; });
+    try { for (const [uid, map] of Object.entries(plan)) await scheduleSlots(uid, map); flash(`${ok.length} slot diimport ke jadual host.`); onClose(); }
+    catch (er) { console.error(er); flash("Gagal import sebahagian slot."); }
+    setBusy(false);
+  }
+  return (
+    <Modal onClose={onClose} xl>
+      <div className="mb-4 flex items-center justify-between"><h3 className="text-base font-bold">Bulk Upload Jadual</h3><button onClick={onClose} className="rounded-lg p-1.5" style={{ color: SUB }}><X size={18} /></button></div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="rounded-xl border p-4" style={{ borderColor: "#EEF0F4" }}>
+          <p className="text-sm font-bold">1. Muat turun template</p>
+          <p className="mt-1 text-xs" style={{ color: SUB }}>Template minggu {rangeLabel(weekStartStr, weekEnd)} — satu baris setiap host setiap hari ({members.length} host). Buka dalam Excel / Google Sheets dan isi masa.</p>
+          <button onClick={downloadTemplate} className="mt-3 inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-white" style={{ background: PURPLE }}><Download size={14} /> Template CSV</button>
+        </div>
+        <div className="rounded-xl border p-4" style={{ borderColor: "#EEF0F4" }}>
+          <p className="text-sm font-bold">2. Upload fail yang diisi</p>
+          <p className="mt-1 text-xs" style={{ color: SUB }}>Simpan sebagai <b>CSV</b> (Excel: File → Save As → CSV UTF-8). Tarikh format 2026-12-07 atau 7/12/2026.</p>
+          <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={onFile} />
+          <button onClick={() => fileRef.current && fileRef.current.click()} className="mt-3 inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold" style={{ borderColor: "#E4E0F5", color: PURPLE }}><Upload size={14} /> Pilih fail CSV</button>
+          {fileName && <p className="mt-1 truncate text-[11px]" style={{ color: SUB }}>{fileName}</p>}
+        </div>
+      </div>
+      {rows && (
+        <div className="mt-4">
+          <p className="text-sm font-bold">{ok.length} slot sedia diimport{bad.length ? <span style={{ color: "#DC2626" }}> · {bad.length} baris ralat (tidak diimport)</span> : ""}</p>
+          <div className="mt-2 max-h-72 overflow-auto rounded-xl border" style={{ borderColor: "#F1F0F6" }}>
+            <table className="w-full text-xs">
+              <thead><tr style={{ background: "#FAFAFE", color: SUB }}><th className="px-2.5 py-2 text-left">Baris</th><th className="px-2.5 py-2 text-left">Host</th><th className="px-2.5 py-2 text-left">Tarikh</th><th className="px-2.5 py-2 text-left">Masa</th><th className="px-2.5 py-2 text-left">Status</th></tr></thead>
+              <tbody>{rows.length === 0 ? <tr><td colSpan={5} className="py-4 text-center" style={{ color: SUB }}>Tiada baris bermasa dijumpai dalam fail.</td></tr> : rows.map((r) => (
+                <tr key={r.line} className="border-t" style={{ borderColor: "#F1F0F6", background: r.err ? "#FEF2F2" : "#fff" }}>
+                  <td className="px-2.5 py-1.5">{r.line}</td><td className="px-2.5 py-1.5">{r.hostLabel}</td><td className="px-2.5 py-1.5">{r.date ? fmtDateShort(r.date) : r.raw.date}</td><td className="px-2.5 py-1.5">{r.start && r.end ? `${r.start}–${r.end}` : `${r.raw.start}–${r.raw.end}`}</td>
+                  <td className="px-2.5 py-1.5 font-semibold" style={{ color: r.err ? "#DC2626" : "#15803D" }}>{r.err || "OK"}</td>
+                </tr>))}</tbody>
+            </table>
+          </div>
+          <button disabled={busy || !ok.length} onClick={doImport} className="mt-3 inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold text-white disabled:opacity-40" style={{ background: "#16A34A" }}><CheckCircle2 size={16} /> Import {ok.length} slot ke jadual host</button>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+/* ---------- Host: notis dari jadual syarikat (konflik / permintaan ditolak) ---------- */
+function HostTeamNotices({ ctx }) {
+  const { team, isBrand, dismissRequest } = ctx;
+  if (isBrand || !team) return null;
+  const items = [];
+  Object.entries(team).forEach(([cid, t]) => {
+    if (!t.member || t.member.status !== "active") return;
+    const name = (t.profile && t.profile.name) || "Syarikat";
+    Object.entries(t.requests || {}).forEach(([id, r]) => {
+      const sc = (t.schedule || {})[id];
+      if (r.type === "conflict" && sc && r.ver === sc.ver) items.push({ key: cid + id, tone: "red", text: `${name} tetapkan slot ${fmtDateShort(sc.date)} ${sc.start}–${sc.end} tetapi ia ${r.note ? r.note.toLowerCase() : "bertindih"}. Slot tidak dimasukkan — syarikat perlu tukar masa.` });
+      if (r.type !== "conflict" && r.status === "rejected") items.push({ key: cid + id, tone: "amber", text: `${name} menolak permintaan ${r.type === "cancel" ? "batal" : "tukar masa"} slot ${r.from ? `${fmtDateShort(r.from.date)} ${r.from.start}–${r.from.end}` : ""}. Slot kekal seperti asal.`, dismiss: () => dismissRequest(cid, id) });
+    });
+  });
+  if (!items.length) return null;
+  return (
+    <div className="mb-4 flex flex-col gap-2">
+      {items.map((x) => (
+        <div key={x.key} className="flex items-start justify-between gap-3 rounded-xl border p-3 text-xs font-semibold" style={x.tone === "red" ? { borderColor: "#FECACA", background: "#FEF2F2", color: "#DC2626" } : { borderColor: "#FDE68A", background: "#FFFBEB", color: "#B45309" }}>
+          <span>{x.text}</span>{x.dismiss && <button onClick={x.dismiss} className="shrink-0 rounded-lg border px-2 py-1" style={{ borderColor: "currentColor" }}>Tutup</button>}
+        </div>
+      ))}
+    </div>
   );
 }
