@@ -436,34 +436,189 @@ function BillingClosedScreen({ email, name, onLogout, month, periodLabel, amount
     </div>
   );
 }
+/* ---------- Tutorial bergambar (host) — ilustrasi skrin ringkas ---------- */
+function MockWin({ title, children, h = 190 }) {
+  return (
+    <div className="mx-auto w-full overflow-hidden rounded-2xl border bg-white text-left" style={{ borderColor: "#E4E0F5", boxShadow: "0 10px 30px rgba(109,40,217,0.12)", minHeight: h }}>
+      <div className="flex items-center gap-1.5 border-b px-3 py-2" style={{ borderColor: "#F1F0F6", background: "#FCFBFE" }}>
+        <span className="h-2 w-2 rounded-full" style={{ background: "#FCA5A5" }} /><span className="h-2 w-2 rounded-full" style={{ background: "#FDE68A" }} /><span className="h-2 w-2 rounded-full" style={{ background: "#86EFAC" }} />
+        <span className="ml-2 text-[10px] font-bold" style={{ color: SUB }}>{title}</span>
+      </div>
+      <div className="p-3">{children}</div>
+    </div>
+  );
+}
+function Hi({ children, className = "", style }) { // sorotan berdenyut pada elemen penting
+  return <div className={`relative rounded-lg ${className}`} style={{ boxShadow: "0 0 0 2px #F59E0B", ...style }}><span className="pointer-events-none absolute -right-1.5 -top-1.5 h-3 w-3 animate-ping rounded-full" style={{ background: "#F59E0B" }} /><span className="pointer-events-none absolute -right-1.5 -top-1.5 h-3 w-3 rounded-full" style={{ background: "#F59E0B" }} />{children}</div>;
+}
+const mBtn = (bg, fg = "#fff") => ({ background: bg, color: fg });
+function MField({ label, value, hi }) {
+  const box = <div className="rounded-md border px-2 py-1 text-[10px] font-semibold" style={{ borderColor: "#E6E6EE" }}>{value}</div>;
+  return <div><p className="mb-0.5 text-[9px] font-bold" style={{ color: SUB }}>{label}</p>{hi ? <Hi>{box}</Hi> : box}</div>;
+}
+function IlluFlow() {
+  const steps = [[Store, "Brand"], [CalendarRange, "Jadual"], [ReceiptText, "Claim"], [FileText, "Invois"], [Wallet, "Dibayar"]];
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-1.5 rounded-2xl p-4" style={{ background: LAV }}>
+      {steps.map(([Ic, t], i) => (
+        <div key={t} className="flex items-center gap-1.5">
+          <div className="flex flex-col items-center gap-1"><span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white" style={{ boxShadow: "0 4px 12px rgba(109,40,217,0.15)" }}><Ic size={20} style={{ color: PURPLE }} /></span><span className="text-[10px] font-bold">{i + 1}. {t}</span></div>
+          {i < steps.length - 1 && <ChevronRight size={16} style={{ color: "#C4B5FD" }} />}
+        </div>
+      ))}
+    </div>
+  );
+}
+function IlluProfile() {
+  return (
+    <MockWin title="Tetapan">
+      <div className="grid grid-cols-2 gap-2">
+        <MField label="Host Name" value="Nur Aisyah" />
+        <MField label="No. Telefon" value="012-345 6789" />
+        <MField label="Nama Bank" value="Maybank" hi />
+        <MField label="No. Akaun" value="5123 4567 8901" hi />
+      </div>
+      <div className="mt-2.5 flex items-center gap-2 rounded-lg p-2" style={{ background: LAV }}>
+        <span className="flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-bold text-white" style={{ background: "linear-gradient(135deg,#C084FC,#7C3AED)" }}>NA</span>
+        <div className="text-[9px]"><p className="font-bold">Billed By: Nur Aisyah</p><p style={{ color: SUB }}>Bayaran ke: Maybank · 5123 4567 8901</p></div>
+        <span className="ml-auto text-[9px] font-bold" style={{ color: PURPLE }}>↳ dalam invois</span>
+      </div>
+    </MockWin>
+  );
+}
+function IlluBrand() {
+  return (
+    <MockWin title="Brand / Company">
+      <MField label="Nama Brand" value="Glow Skincare Sdn Bhd" />
+      <p className="mb-0.5 mt-2 text-[9px] font-bold" style={{ color: SUB }}>Rate Per Hour — ikut tarikh</p>
+      <Hi className="p-1"><div className="flex flex-col gap-1 text-[10px] font-semibold"><span>RM40 dari 1 Jun 2026</span><span>RM45 dari 1 Jul 2026 <span style={{ color: SUB }}>(naik gaji)</span></span></div></Hi>
+      <div className="mt-2 grid grid-cols-2 gap-2"><MField label="Struktur Komisen" value="10% × sales" hi /><MField label="Hari Mula Bil" value="Isnin" /></div>
+    </MockWin>
+  );
+}
+function IlluTeam() {
+  return (
+    <MockWin title="Brand / Company — Kemaskini">
+      <div className="rounded-lg p-2" style={{ background: LAV }}><MField label="Kod Syarikat (Team) — pilihan" value="GLOW1234" hi /></div>
+      <div className="mt-3 flex flex-col gap-1.5">
+        <div className="flex items-center gap-2 text-[10px]"><span className="w-12 font-bold" style={{ color: SUB }}>Mula</span><Pill tone="amber">Menunggu kelulusan GLOW1234</Pill></div>
+        <div className="flex items-center gap-2 text-[10px]"><span className="w-12 font-bold" style={{ color: SUB }}>Lulus</span><Pill tone="purple"><Users size={10} /> Team: Glow Skincare</Pill></div>
+        <p className="text-[9px]" style={{ color: SUB }}>Rate, komisen & jadual kini ikut syarikat. Syarikat sahkan sales & bayar gaji anda.</p>
+      </div>
+    </MockWin>
+  );
+}
+function IlluJadual() {
+  const Slot = ({ c, t, done, co }) => <div className="rounded-md border p-1 pl-1.5 text-[8px] font-semibold" style={{ borderColor: done ? "#BBF7D0" : "#FDE68A", borderLeft: `3px solid ${done ? "#16A34A" : "#F59E0B"}`, background: done ? "#F0FDF4" : "#FFFBEB" }}><div className="flex items-center gap-1"><Dot color={c} size={5} />Glow</div><div style={{ color: done ? "#15803D" : "#B45309" }}>{t}{done ? " ✓" : " •"}</div>{co && <div style={{ color: PURPLE }}>Dijadual syarikat</div>}</div>;
+  return (
+    <MockWin title="Jadual Host — Minggu">
+      <div className="grid grid-cols-4 gap-1.5">
+        {[["Isn 7", [["#8B5CF6", "10a-12p", true], ["#F472B6", "8p-11p", true]]], ["Sel 8", [["#8B5CF6", "10a-12p", true]]], ["Rab 9", [["#FBBF24", "2p-4p", false, true]]], ["Kha 10", []]].map(([d, list], i) => (
+          <div key={d} className="flex flex-col gap-1 rounded-lg border p-1.5" style={{ borderColor: i === 2 ? "#C4B5FD" : "#EEF0F4", minHeight: 120 }}>
+            <p className="text-[9px] font-bold">{d}</p>
+            {list.map(([c, t, done, co], k) => <Slot key={k} c={c} t={t} done={done} co={co} />)}
+            {i === 3 ? <Hi><div className="rounded-md border border-dashed py-1 text-center text-[9px] font-bold" style={{ borderColor: "#E4E0F5", color: PURPLE }}>+ Slot</div></Hi> : <div className="rounded-md border border-dashed py-1 text-center text-[9px] font-bold" style={{ borderColor: "#E4E0F5", color: PURPLE }}>+ Slot</div>}
+          </div>
+        ))}
+      </div>
+    </MockWin>
+  );
+}
+function IlluSlot() {
+  return (
+    <MockWin title="Kemaskini Slot — 7 Dis 2026" h={200}>
+      <div className="grid grid-cols-2 gap-2">
+        <div><p className="mb-0.5 text-[9px] font-bold" style={{ color: SUB }}>Status</p><Hi><div className="flex gap-1"><span className="flex-1 rounded-md py-1 text-center text-[9px] font-bold" style={mBtn("#DCFCE7", "#15803D")}>Selesai</span><span className="flex-1 rounded-md border py-1 text-center text-[9px]" style={{ borderColor: "#EEF0F4", color: SUB }}>Belum Live</span></div></Hi></div>
+        <MField label="Masa" value="8:00 PM – 11:00 PM" />
+        <MField label="Jumlah Sales" value="RM 1,200.00" hi />
+        <div><p className="mb-0.5 text-[9px] font-bold" style={{ color: SUB }}>Komisen (auto)</p><div className="rounded-md px-2 py-1 text-[10px] font-extrabold" style={{ background: LAV, color: PURPLE }}>RM120.00</div></div>
+      </div>
+      <div className="mt-2.5 grid grid-cols-3 gap-1 rounded-lg p-2 text-[9px]" style={{ background: LAV }}>
+        <div><p style={{ color: SUB }}>Tempoh</p><p className="font-bold">3 jam</p></div><div><p style={{ color: SUB }}>Pendapatan Jam</p><p className="font-bold">RM120.00</p></div><div><p style={{ color: SUB }}>Total</p><p className="font-extrabold" style={{ color: PURPLE }}>RM240.00</p></div>
+      </div>
+    </MockWin>
+  );
+}
+function IlluClaim() {
+  return (
+    <MockWin title="Claim / Bil">
+      <MField label="Brand / Company" value="Glow Skincare Sdn Bhd" />
+      <div className="mt-2 grid grid-cols-2 gap-2"><MField label="Tarikh Mula" value="7 Dis 2026" /><MField label="Tarikh Akhir" value="13 Dis 2026" /></div>
+      <div className="mt-2 rounded-lg p-2" style={{ background: LAV }}><p className="text-[9px]" style={{ color: SUB }}>Auto jumlah bayaran · 6 sesi Selesai · 15 jam</p><p className="text-lg font-extrabold" style={{ color: PURPLE }}>RM1,240.00</p></div>
+      <Hi className="mt-2"><div className="flex items-center justify-center gap-1 rounded-lg py-1.5 text-[10px] font-bold" style={mBtn("linear-gradient(135deg,#7C3AED,#6D28D9)")}><Lock size={11} /> Tutup & Jana Invoice</div></Hi>
+    </MockWin>
+  );
+}
+function IlluInvoice() {
+  return (
+    <MockWin title="Invois INV-20261207-GLOW" h={200}>
+      <div className="flex items-start justify-between border-b pb-2" style={{ borderColor: "#F1F0F6" }}>
+        <div><p className="text-[11px] font-extrabold">Host<span style={{ color: PURPLE }}>Income</span></p><p className="text-[9px]" style={{ color: SUB }}>Bill To: Glow Skincare</p></div>
+        <div className="text-right"><p className="text-[9px] font-bold">INV-20261207-GLOW</p><Pill tone="amber">PENDING</Pill></div>
+      </div>
+      <div className="mt-2 flex items-center justify-between rounded-lg px-2 py-1.5 text-white" style={{ background: "linear-gradient(135deg,#7C3AED,#6D28D9)" }}><span className="text-[10px] font-bold">Grand Total</span><span className="text-sm font-extrabold">RM1,240.00</span></div>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        <span className="rounded-md px-2 py-1 text-[9px] font-bold" style={mBtn(PURPLE)}>Download PDF</span>
+        <Hi><span className="block rounded-md px-2 py-1 text-[9px] font-bold" style={mBtn("#25D366")}>Share WhatsApp</span></Hi>
+        <span className="rounded-md px-2 py-1 text-[9px] font-bold" style={mBtn("#16A34A")}>Sahkan Dibayar</span>
+      </div>
+      <p className="mt-1.5 text-[9px]" style={{ color: SUB }}>Dibayar lebih/kurang? Isi jumlah sebenar — beza masuk ke Pelarasan.</p>
+    </MockWin>
+  );
+}
+function IlluDashboard() {
+  return (
+    <MockWin title="Dashboard">
+      <div className="flex items-center justify-between rounded-lg p-2 text-white" style={{ background: "linear-gradient(135deg,#7C3AED,#6D28D9)" }}>
+        <div><p className="text-[8px] font-bold uppercase opacity-90">● Live Seterusnya</p><p className="text-[11px] font-extrabold">Glow Skincare</p><p className="text-[8px] opacity-90">Hari Ini · 8:00 PM–11:00 PM</p></div>
+        <Hi className="px-2 py-1" style={{ background: "rgba(255,255,255,0.15)" }}><p className="text-[7px] uppercase">bermula dalam</p><p className="font-mono text-sm font-extrabold">01:24:10</p></Hi>
+      </div>
+      <div className="mt-2 grid grid-cols-3 gap-1.5">
+        {[["Hari Ini", "RM240", "#FAF5FF"], ["Minggu Ini", "RM1,240", "#F0FDF4"], ["Bulan Ini", "RM4,820", "#FFF7ED"]].map(([l, v, bg]) => <div key={l} className="rounded-lg p-1.5" style={{ background: bg }}><p className="text-[8px]" style={{ color: SUB }}>{l}</p><p className="text-[11px] font-extrabold">{v}</p></div>)}
+      </div>
+      <div className="mt-2 flex h-10 items-end gap-1">{[30, 55, 40, 70, 45, 85, 60, 90, 50, 75].map((v, i) => <div key={i} className="flex-1 rounded-t" style={{ height: `${v}%`, background: i === 9 ? PURPLE : "#DDD6FE" }} />)}</div>
+    </MockWin>
+  );
+}
 function Tutorial({ onDone, setPage }) {
   const steps = [
-    { icon: Activity, title: "Selamat datang ke HostIncome 👋", body: "Aplikasi untuk rekod sesi live, kira pendapatan & komisen, dan jana invois untuk setiap brand. Jom lihat 4 langkah asas." },
-    { icon: Store, title: "1. Daftar Brand", body: "Pergi ke halaman Brand. Daftar company dengan rate per jam (boleh ikut tarikh) dan struktur komisen (peratus / selepas KPI / berperingkat / manual)." },
-    { icon: CalendarRange, title: "2. Isi Jadual", body: "Di halaman Jadual, klik hari untuk tambah slot live. Isi masa, sales & komisen. Tandakan Selesai bila dah siap buat live. Boleh salin slot ke hari lain." },
-    { icon: ReceiptText, title: "3. Buat Claim", body: "Di halaman Claim, pilih brand + julat tarikh. Sistem auto-kira jumlah (slot Selesai sahaja) dan jana invois rasmi." },
-    { icon: FileText, title: "4. Invois & Bayaran", body: "Di halaman Invoice, buka invois, muat turun PDF atau hantar WhatsApp, dan tandakan bila dah dibayar. Siap!" },
+    { Illu: IlluFlow, title: "Selamat datang ke HostIncome 👋", body: ["Rekod setiap live, kira pendapatan & komisen automatik, dan jana invois rasmi untuk setiap brand.", "Aliran kerja ringkas: Brand → Jadual → Claim → Invois → Dibayar. Jom lihat langkah demi langkah."] },
+    { Illu: IlluProfile, title: "1. Lengkapkan profil & bank", page: "tetapan", body: ["Di Tetapan, isi nama, telefon, alamat & gambar.", "Maklumat bank WAJIB — ia dicetak dalam invois supaya brand tahu ke mana nak bayar."] },
+    { Illu: IlluBrand, title: "2. Daftar brand anda", page: "brand", body: ["Setiap company yang upah anda = satu brand.", "Isi rate per jam. Bila rate naik, tambah baris baru dengan tarikh — slot lama kekal rate lama.", "Pilih struktur komisen (peratus, KPI, berperingkat) — sistem kira sendiri."] },
+    { Illu: IlluTeam, title: "3. Brand guna HostIncome? Sertai team", page: "brand", body: ["Jika brand bagi Kod Syarikat, isi pada brand tersebut.", "Selepas diluluskan: rate & komisen ikut syarikat, syarikat boleh set jadual anda, sahkan sales & rekod gaji.", "Tiada kod? Langkau langkah ini — semuanya tetap berfungsi."] },
+    { Illu: IlluJadual, title: "4. Isi jadual live", page: "jadual", body: ["Tekan + Slot pada hari berkenaan, pilih brand & masa.", "Kuning = Belum Live, Hijau = Selesai. Slot tidak boleh bertindih.", "Slot bertanda \"Dijadual syarikat\" diset oleh brand — tukar masa/padam perlu kelulusan mereka."] },
+    { Illu: IlluSlot, title: "5. Lepas live, lapor slot", page: "jadual", body: ["Klik slot → tanda Selesai → isi jumlah Sales.", "Komisen & jumlah pendapatan dikira automatik ikut struktur brand.", "Hanya slot Selesai dikira dalam pendapatan & claim."] },
+    { Illu: IlluClaim, title: "6. Buat claim untuk bil", page: "claim", body: ["Pilih brand & julat tarikh (contoh seminggu).", "Sistem jumlahkan semua slot Selesai yang belum dibil.", "Tekan Tutup & Jana Invoice — slot dalam invois dikunci supaya tak terbil dua kali."] },
+    { Illu: IlluInvoice, title: "7. Hantar invois & rekod bayaran", page: "invoice", body: ["Buka invois → Download PDF atau Share WhatsApp terus ke brand.", "Bila duit masuk, tekan Sahkan Dibayar & isi ref bayaran.", "Silap? Buka Semula & Edit (sebelum dibayar)."] },
+    { Illu: IlluDashboard, title: "8. Pantau pendapatan", page: "dashboard", body: ["Dashboard: kiraan detik ke live seterusnya & pendapatan hari / minggu / bulan.", "Analitik: tapis ikut tarikh & brand. Pembayaran: semak invois pending & overdue.", "Buka semula panduan ini bila-bila masa dari menu \"Panduan\"."] },
   ];
   const [i, setI] = useState(0);
-  const S = steps[i]; const Icon = S.icon; const last = i === steps.length - 1;
+  const S = steps[i]; const last = i === steps.length - 1; const Illu = S.Illu;
   return (
-    <Modal onClose={onDone}>
-      <div className="text-center">
-        <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl" style={{ background: LAV }}><Icon size={26} style={{ color: PURPLE }} /></span>
-        <h3 className="mt-4 text-lg font-bold">{S.title}</h3>
-        <p className="mt-2 text-sm" style={{ color: "#475569" }}>{S.body}</p>
+    <Modal onClose={onDone} wide>
+      <div className="mb-3 flex items-center justify-between">
+        <span className="rounded-full px-2.5 py-1 text-[11px] font-bold" style={{ background: LAV, color: PURPLE }}>Panduan · {i + 1}/{steps.length}</span>
+        <button onClick={onDone} className="rounded-lg p-1.5" style={{ color: SUB }}><X size={18} /></button>
+      </div>
+      <div key={i} style={{ animation: "pop .22s ease-out" }}>
+        <Illu />
+        <h3 className="mt-5 text-lg font-extrabold">{S.title}</h3>
+        <ul className="mt-2 flex flex-col gap-1.5">
+          {S.body.map((t, k) => <li key={k} className="flex gap-2 text-sm" style={{ color: "#475569" }}><CheckCircle2 size={16} className="mt-0.5 shrink-0" style={{ color: PURPLE }} /><span>{t}</span></li>)}
+        </ul>
       </div>
       <div className="mt-5 flex items-center justify-center gap-1.5">
-        {steps.map((_, idx) => <span key={idx} className="h-1.5 rounded-full transition-all" style={{ width: idx === i ? 20 : 6, background: idx === i ? PURPLE : "#E4E0F5" }} />)}
+        {steps.map((_, idx) => <button key={idx} onClick={() => setI(idx)} aria-label={`Langkah ${idx + 1}`} className="h-1.5 rounded-full transition-all" style={{ width: idx === i ? 22 : 7, background: idx === i ? PURPLE : idx < i ? "#C4B5FD" : "#E4E0F5" }} />)}
       </div>
-      <div className="mt-5 flex items-center justify-between gap-2">
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
         <button onClick={onDone} className="text-sm font-semibold" style={{ color: SUB }}>Langkau</button>
-        <div className="flex gap-2">
+        <div className="ml-auto flex flex-wrap justify-end gap-2">
+          {S.page && !last && <button onClick={() => { onDone(); setPage(S.page); }} className="rounded-xl border px-3.5 py-2.5 text-sm font-semibold" style={{ borderColor: "#E4E0F5", color: PURPLE }}>Cuba sekarang</button>}
           {i > 0 && <button onClick={() => setI(i - 1)} className="rounded-xl border px-4 py-2.5 text-sm font-semibold" style={{ borderColor: "#EEF0F4", color: SUB }}>Kembali</button>}
           {!last ? (
             <button onClick={() => setI(i + 1)} className="rounded-xl px-5 py-2.5 text-sm font-bold text-white" style={{ background: "linear-gradient(135deg,#7C3AED,#6D28D9)" }}>Seterusnya</button>
           ) : (
-            <button onClick={() => { onDone(); setPage("brand"); }} className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold text-white" style={{ background: "linear-gradient(135deg,#7C3AED,#6D28D9)" }}><CheckCircle2 size={15} /> Mula Guna</button>
+            <button onClick={() => { onDone(); setPage("tetapan"); }} className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold text-white" style={{ background: "linear-gradient(135deg,#7C3AED,#6D28D9)" }}><CheckCircle2 size={15} /> Mula Guna</button>
           )}
         </div>
       </div>
@@ -1109,6 +1264,7 @@ export default function HostIncome() {
   const [company, setCompany] = useState(null);      // akaun Brand: keseluruhan companies/{uid}
   const [team, setTeam] = useState({});              // akaun Host: { [companyId]: { profile, member, mirror, verify, adjustments, payouts } }
   const [sessionsLoaded, setSessionsLoaded] = useState(false);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
   const fb = useRef(null);
   const pendingRef = useRef(null); // kod rujukan sementara semasa pendaftaran
   const pendingPhone = useRef(null); // no. telefon sementara semasa pendaftaran
@@ -1551,7 +1707,7 @@ export default function HostIncome() {
     ...(isAdmin ? [{ id: "affiliate-admin", label: "Affiliate", Icon: Share2 }] : []),
     ...(isAdmin ? [{ id: "admin", label: "Admin", Icon: ShieldCheck }] : []),
   ];
-  const ctx = { brands: effBrands, sessions: effSessions, claims, data, isBrand, company, team, saveBrandTeam, saveCompanyProfile, setMemberStatus, deleteMember, verifySessions, addAdjustment, deleteAdjustment, recordPayout, deletePayout, setHostTerms, scheduleSlots, setSlotRequest, requestSlotChange, dismissRequest, settings, setSettings, saveSettings, cloud, upsertSession, deleteSession, addBrand, updateBrand, deleteBrand, createClaim, markClaimPaid, reopenClaim, setClaimAdjustment, setPage, flash, isAdmin, authUser, profile, users, markTutorialSeen, demo, exitDemo, login, register, logout, setUserRole, setUserStatus, setUserBilling, setUserBillingMulti, setUserAffiliate, setUserSubPrice, setUserMonthPrice, deleteUserRecord, resendVerification, reloadUser, payProof, submitPayProof, fetchPayProofs, fetchUserSettings, approvePayment, rejectPayment, setUserReferredBy, setUserReopenPerm, recordAffiliatePayout, deleteAffiliatePayout };
+  const ctx = { openTutorial: () => setTutorialOpen(true), brands: effBrands, sessions: effSessions, claims, data, isBrand, company, team, saveBrandTeam, saveCompanyProfile, setMemberStatus, deleteMember, verifySessions, addAdjustment, deleteAdjustment, recordPayout, deletePayout, setHostTerms, scheduleSlots, setSlotRequest, requestSlotChange, dismissRequest, settings, setSettings, saveSettings, cloud, upsertSession, deleteSession, addBrand, updateBrand, deleteBrand, createClaim, markClaimPaid, reopenClaim, setClaimAdjustment, setPage, flash, isAdmin, authUser, profile, users, markTutorialSeen, demo, exitDemo, login, register, logout, setUserRole, setUserStatus, setUserBilling, setUserBillingMulti, setUserAffiliate, setUserSubPrice, setUserMonthPrice, deleteUserRecord, resendVerification, reloadUser, payProof, submitPayProof, fetchPayProofs, fetchUserSettings, approvePayment, rejectPayment, setUserReferredBy, setUserReopenPerm, recordAffiliatePayout, deleteAffiliatePayout };
 
   if (USE_FB && !demo) {
     if (!authReady) return <FullLoader text="Memuatkan…" />;
@@ -1649,7 +1805,7 @@ export default function HostIncome() {
         })}
       </nav>
 
-      {USE_FB && !demo && profile && profile.status === "active" && !loading && !isBrand && !settings.tutorialSeen && <Tutorial onDone={markTutorialSeen} setPage={setPage} />}
+      {!isBrand && (tutorialOpen || (USE_FB && !demo && profile && profile.status === "active" && !loading && !settings.tutorialSeen)) && <Tutorial onDone={() => { setTutorialOpen(false); if (!settings.tutorialSeen) markTutorialSeen(); }} setPage={setPage} />}
     </div>
   );
 }
@@ -1707,6 +1863,7 @@ function Sidebar({ NAV, page, setPage, settings, data, ctx }) {
         <p className="mt-3 text-[11px] font-medium" style={{ color: SUB }}>Jumlah Pendapatan</p><p className="text-xl font-extrabold" style={{ color: INK }}>{RM(data.monthTotal)}</p>
         <div className="mt-3 flex justify-between border-t pt-3" style={{ borderColor: "#E4E0F5" }}><div><p className="text-[10px]" style={{ color: SUB }}>Jam</p><p className="text-sm font-bold">{H(data.monthHours)} jam</p></div><div><p className="text-[10px]" style={{ color: SUB }}>Sesi</p><p className="text-sm font-bold">{data.monthSessions} sesi</p></div></div>
       </div>}
+      {!ctx?.isBrand && <button onClick={ctx.openTutorial} className="mt-3 flex items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-bold transition-colors" style={{ background: LAV, color: PURPLE }}><ImageIcon size={15} /> Panduan Bergambar</button>}
       {ctx?.profile && <button onClick={ctx.logout} className="mt-3 flex items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-semibold transition-colors" style={{ borderColor: "#EEF0F4", color: "#DC2626" }}><LogOut size={15} /> Log Keluar</button>}
     </>
   );
@@ -2765,7 +2922,7 @@ function Tetapan({ ctx }) {
   const [f, setF] = useState(settings);
   return (
     <>
-      <PageHead title="Tetapan" subtitle="Profil host, maklumat bank & gambar — dipaparkan dalam invoice rasmi." />
+      <PageHead title="Tetapan" subtitle="Profil host, maklumat bank & gambar — dipaparkan dalam invoice rasmi." right={<button onClick={ctx.openTutorial} className="inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-bold" style={{ borderColor: "#E4E0F5", color: PURPLE, background: LAV }}><ImageIcon size={15} /> Lihat Panduan</button>} />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.4fr_1fr]">
         <Panel title="Profil Host">
           <div className="flex flex-col gap-5">
