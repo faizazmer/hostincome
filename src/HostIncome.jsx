@@ -306,12 +306,13 @@ function AuthScreen({ onLogin, onRegister, onDemo }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [refCode, setRefCode] = useState("");
+  const [accType, setAccType] = useState("host");
   useEffect(() => { try { const r = new URLSearchParams(window.location.search).get("ref"); if (r) { setRefCode(r.toUpperCase()); setMode("register"); } } catch (e) {} }, []);
   async function submit() {
     setErr(""); setBusy(true);
     try {
       if (mode === "login") await onLogin(email.trim(), pw);
-      else await onRegister(email.trim(), pw, name.trim(), refCode.trim() || null, phone.trim() || null);
+      else await onRegister(email.trim(), pw, name.trim(), refCode.trim() || null, phone.trim() || null, accType);
     } catch (e) { setErr(prettyAuthErr(e)); setBusy(false); }
   }
   return (
@@ -323,7 +324,14 @@ function AuthScreen({ onLogin, onRegister, onDemo }) {
         <h1 className="text-lg font-bold">{mode === "login" ? "Log Masuk" : "Daftar Akaun"}</h1>
         <p className="mb-5 text-xs" style={{ color: SUB }}>{mode === "login" ? "Masuk untuk akses tracker anda." : "Cipta akaun host baru."}</p>
         <div className="flex flex-col gap-3">
-          {mode === "register" && <Field label="Nama"><Input value={name} onChange={setName} placeholder="Nama anda" /></Field>}
+          {mode === "register" && (
+            <Field label="Daftar sebagai">
+              <div className="flex gap-1.5">
+                {[["host", "Host Live"], ["brand", "Brand / Team"]].map(([v, t]) => <button key={v} onClick={() => setAccType(v)} className="flex-1 rounded-xl border px-2 py-2.5 text-xs font-bold" style={accType === v ? { background: PURPLE, color: "#fff", borderColor: PURPLE } : { borderColor: "#EEF0F4", color: SUB }}>{t}</button>)}
+              </div>
+            </Field>
+          )}
+          {mode === "register" && <Field label={accType === "brand" ? "Nama Syarikat / PIC" : "Nama"}><Input value={name} onChange={setName} placeholder={accType === "brand" ? "cth: Glow Skincare Sdn Bhd" : "Nama anda"} /></Field>}
           {mode === "register" && <Field label="No. Telefon"><Input value={phone} onChange={setPhone} placeholder="cth: 012-3456789" /></Field>}
           <Field label="Email"><Input value={email} onChange={setEmail} placeholder="nama@email.com" /></Field>
           <Field label="Kata Laluan"><Input type="password" value={pw} onChange={setPw} placeholder="Minimum 6 aksara" /></Field>
@@ -486,7 +494,7 @@ function UserProfileModal({ u, users, ctx, onClose }) {
           <p className="truncate text-lg font-bold">{u.name}</p>
           <p className="truncate text-sm" style={{ color: SUB }}>{email}</p>
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-            <Pill tone={u.role === "admin" ? "purple" : "gray"}>{u.role === "admin" ? "Admin" : "Host"}</Pill>
+            <Pill tone={u.role === "admin" ? "purple" : u.role === "brand" ? "blue" : "gray"}>{u.role === "admin" ? "Admin" : u.role === "brand" ? "Brand" : "Host"}</Pill>
             <Pill tone={u.status === "active" ? "green" : u.status === "pending" ? "amber" : "red"}>{u.status === "active" ? "Aktif" : u.status === "pending" ? "Menunggu" : "Digantung"}</Pill>
             <Pill tone={openCM ? "green" : "amber"}>{openCM ? "Langganan Aktif" : "Belum Bayar"}</Pill>
           </div>
@@ -631,10 +639,8 @@ function AdminPage({ ctx }) {
   const [profileUid, setProfileUid] = useState(null);
   const [billYear, setBillYear] = useState(TODAY.getFullYear());
   const MON = ["Jan", "Feb", "Mac", "Apr", "Mei", "Jun", "Jul", "Ogo", "Sep", "Okt", "Nov", "Dis"];
-  const CM = monthKey();
-  const cmLabel = MON[TODAY.getMonth()] + " " + TODAY.getFullYear();
-  const recent = [0, 1, 2].map((i) => { const d = new Date(TODAY.getFullYear(), TODAY.getMonth() - i, 1); return { key: monthKey(d), label: MON[d.getMonth()] }; });
-  const openCount = users.filter((u) => u.role !== "admin" && (u.billing || {})[CM] === "open").length;
+  // Kitaran semasa dikira PER USER (anniversary hari daftar) — sama dengan logik yang mengunci host.
+  const openCount = users.filter((u) => u.role !== "admin" && (u.billing || {})[cycleKeyFor(u)] === "open").length;
   const list = users.filter((u) => `${u.name || ""} ${u.email || ""}`.toLowerCase().includes(q.trim().toLowerCase()));
   const admins = users.filter((u) => u.role === "admin").length;
   const active = users.filter((u) => u.status === "active").length;
@@ -652,7 +658,7 @@ function AdminPage({ ctx }) {
         action={<div className="flex items-center gap-2 rounded-xl border px-3 py-2" style={{ borderColor: "#EEF0F4" }}><Search size={14} style={{ color: SUB }} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari nama / email…" className="w-44 text-sm outline-none" /></div>}>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead><tr className="text-left" style={{ color: SUB }}><th className="pb-3 font-semibold">User</th><th className="pb-3 font-semibold">Role</th><th className="pb-3 font-semibold">Status</th><th className="pb-3 font-semibold">Langganan {cmLabel}</th><th className="pb-3 font-semibold">Daftar</th><th className="pb-3"></th></tr></thead>
+            <thead><tr className="text-left" style={{ color: SUB }}><th className="pb-3 font-semibold">User</th><th className="pb-3 font-semibold">Role</th><th className="pb-3 font-semibold">Status</th><th className="pb-3 font-semibold">Langganan (Kitaran Semasa)</th><th className="pb-3 font-semibold">Daftar</th><th className="pb-3"></th></tr></thead>
             <tbody>
               {list.length === 0 && <tr><td colSpan={6} className="py-6 text-center" style={{ color: SUB }}>Tiada pengguna.</td></tr>}
               {list.map((u) => {
@@ -660,15 +666,19 @@ function AdminPage({ ctx }) {
                 return (
                   <tr key={u.uid} className="border-t" style={{ borderColor: "#F1F0F6" }}>
                     <td className="py-3"><div className="flex items-center gap-2.5"><div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white" style={{ background: "linear-gradient(135deg,#C084FC,#7C3AED)" }}>{(u.name || u.email || "?").slice(0, 2).toUpperCase()}</div><div className="min-w-0"><p className="truncate font-bold">{u.name}{me && <span className="ml-1 text-[10px]" style={{ color: PURPLE }}>(anda)</span>}</p><p className="truncate text-xs" style={{ color: SUB }}>{u.email}</p></div></div></td>
-                    <td className="py-3"><select value={u.role} disabled={me} onChange={(e) => setUserRole(u.uid, e.target.value)} className="rounded-lg border px-2 py-1 text-xs font-semibold outline-none" style={{ borderColor: "#EEF0F4", opacity: me ? 0.5 : 1 }}><option value="host">Host</option><option value="admin">Admin</option></select></td>
+                    <td className="py-3"><select value={u.role} disabled={me} onChange={(e) => setUserRole(u.uid, e.target.value)} className="rounded-lg border px-2 py-1 text-xs font-semibold outline-none" style={{ borderColor: "#EEF0F4", opacity: me ? 0.5 : 1 }}><option value="host">Host</option><option value="brand">Brand</option><option value="admin">Admin</option></select>{u.accountType === "brand" && u.role !== "brand" && <p className="mt-1 text-[10px] font-bold" style={{ color: "#B45309" }}>Daftar sbg Brand</p>}</td>
                     <td className="py-3"><Pill tone={u.status === "active" ? "green" : u.status === "pending" ? "amber" : "red"}>{u.status === "active" ? "Aktif" : u.status === "pending" ? "Menunggu" : "Digantung"}</Pill></td>
                     <td className="py-3">
                       {u.role === "admin" ? <span className="text-xs" style={{ color: SUB }}>—</span> : (() => {
-                        const bill = (u.billing || {})[CM] === "open" ? "open" : "close";
+                        const UK = cycleKeyFor(u);
+                        const bill = (u.billing || {})[UK] === "open" ? "open" : "close";
                         return (
-                          <div className="flex items-center gap-1.5">
-                            <button onClick={() => setUserBilling(u.uid, CM, bill === "open" ? "close" : "open")} title="Tukar buka/tutup bulan ini" className="rounded-lg px-3 py-1.5 text-xs font-bold" style={bill === "open" ? { background: "#16A34A", color: "#fff" } : { background: "#FEE2E2", color: "#DC2626", border: "1px solid #FECACA" }}>{bill === "open" ? "Open" : "Close"}</button>
-                            <button onClick={() => { setBillUid(u.uid); setBillYear(TODAY.getFullYear()); }} title="Urus semua bulan" className="rounded-lg border p-1.5" style={{ borderColor: "#EEF0F4", color: PURPLE }}><CalendarRange size={15} /></button>
+                          <div>
+                            <div className="flex items-center gap-1.5">
+                              <button onClick={() => setUserBilling(u.uid, UK, bill === "open" ? "close" : "open")} title="Tukar buka/tutup kitaran semasa user ini" className="rounded-lg px-3 py-1.5 text-xs font-bold" style={bill === "open" ? { background: "#16A34A", color: "#fff" } : { background: "#FEE2E2", color: "#DC2626", border: "1px solid #FECACA" }}>{bill === "open" ? "Open" : "Close"}</button>
+                              <button onClick={() => { setBillUid(u.uid); setBillYear(TODAY.getFullYear()); }} title="Urus semua kitaran" className="rounded-lg border p-1.5" style={{ borderColor: "#EEF0F4", color: PURPLE }}><CalendarRange size={15} /></button>
+                            </div>
+                            <p className="mt-1 text-[10px]" style={{ color: SUB }}>{cycleLabel(u, UK)}</p>
                           </div>
                         );
                       })()}
@@ -692,7 +702,7 @@ function AdminPage({ ctx }) {
             </tbody>
           </table>
         </div>
-        <p className="mt-3 text-xs" style={{ color: SUB }}><b>{openCount}</b> user Open untuk {cmLabel}. Klik butang Open/Close untuk bulan ini, atau ikon kalendar untuk urus semua bulan (Close = user disekat). Nota: "Gantung" menghalang akses serta-merta. Memadam akaun log masuk sepenuhnya perlu Firebase Admin SDK (server) — butang padam di sini hanya buang rekod & data RTDB.</p>
+        <p className="mt-3 text-xs" style={{ color: SUB }}><b>{openCount}</b> user Open untuk kitaran semasa masing-masing (kitaran ikut hari daftar setiap user). Klik butang Open/Close untuk kitaran semasa user itu, atau ikon kalendar untuk urus semua kitaran (Close = user disekat). Nota: "Gantung" menghalang akses serta-merta. Memadam akaun log masuk sepenuhnya perlu Firebase Admin SDK (server) — butang padam di sini hanya buang rekod & data RTDB.</p>
       </Panel>
 
       {billUid && (() => { const bu = users.find((u) => u.uid === billUid); return bu ? <BillingModal bu={bu} ctx={ctx} onClose={() => setBillUid(null)} /> : null; })()}
@@ -1096,12 +1106,17 @@ export default function HostIncome() {
   const [users, setUsers] = useState([]);            // admin: semua pengguna
   const [demo, setDemo] = useState(false);
   const [payProof, setPayProof] = useState({});
+  const [company, setCompany] = useState(null);      // akaun Brand: keseluruhan companies/{uid}
+  const [team, setTeam] = useState({});              // akaun Host: { [companyId]: { profile, member, mirror, verify, adjustments, payouts } }
+  const [sessionsLoaded, setSessionsLoaded] = useState(false);
   const fb = useRef(null);
   const pendingRef = useRef(null); // kod rujukan sementara semasa pendaftaran
   const pendingPhone = useRef(null); // no. telefon sementara semasa pendaftaran
+  const pendingAccType = useRef(null); // "host" | "brand" semasa pendaftaran
   const [toast, setToast] = useState(null);
   function flash(msg) { setToast(msg); setTimeout(() => setToast(null), 2600); }
   const isAdmin = profile?.role === "admin";
+  const isBrand = profile?.role === "brand";
   const isAffiliate = !!(profile && profile.affiliate && profile.affiliate.enabled);
 
   // --- Init Firebase + Auth listener ---
@@ -1114,13 +1129,13 @@ export default function HostIncome() {
         const dbMod = await import("firebase/database");
         const authMod = await import("firebase/auth");
         const { initializeApp } = appMod;
-        const { getDatabase, ref, onValue, set, update, remove, get } = dbMod;
+        const { getDatabase, ref, onValue, set, update, remove, get, query, orderByChild, equalTo } = dbMod;
         const { getAuth, onAuthStateChanged } = authMod;
         const app = initializeApp(FIREBASE_CONFIG);
         const database = getDatabase(app);
         const auth = getAuth(app);
         fb.current = {
-          authMod, auth, database, ref, onValue, set, update, remove, get,
+          authMod, auth, database, ref, onValue, set, update, remove, get, query, orderByChild, equalTo,
           dataPath: (uid, p) => ref(database, `${FB_ROOT}/data/${uid}/${p}`),
           usersPath: (p) => ref(database, `${FB_ROOT}/users${p ? "/" + p : ""}`),
         };
@@ -1142,8 +1157,9 @@ export default function HostIncome() {
     const uref = usersPath(uid);
     const snap = await get(uref);
     if (snap.exists()) return snap.val();
-    const allSnap = await get(usersPath());
-    const usersEmpty = !allSnap.exists();
+    // Rules hanya benarkan baca senarai user jika anda admin ATAU senarai masih kosong (user pertama).
+    let usersEmpty = false;
+    try { const allSnap = await get(usersPath()); usersEmpty = !allSnap.exists(); } catch (e) { usersEmpty = false; }
     const isAdminEmail = usersEmpty || ADMIN_EMAILS.map((e) => e.toLowerCase()).includes((email || "").toLowerCase());
     const role = isAdminEmail ? "admin" : "host";
     const status = isAdminEmail ? "active" : "pending"; // user baru perlu kelulusan admin
@@ -1152,8 +1168,9 @@ export default function HostIncome() {
     if (rc) rec.referredBy = String(rc).toUpperCase();
     const ph = phone || pendingPhone.current;
     if (ph) rec.phone = String(ph);
+    if (pendingAccType.current === "brand") rec.accountType = "brand";
     await set(uref, rec);
-    pendingRef.current = null; pendingPhone.current = null;
+    pendingRef.current = null; pendingPhone.current = null; pendingAccType.current = null;
     return rec;
   }
 
@@ -1182,7 +1199,7 @@ export default function HostIncome() {
       const sset = await get(p("settings"));
       if (!sset.exists()) await set(p("settings"), { ...DEFAULT_SETTINGS, hostName: profile.name || DEFAULT_SETTINGS.hostName, photo: "", phone: profile.phone || "", email: profile.email || "", address: "", bankAccount: "" });
       offs.push(onValue(p("brands"), (s) => setBrands(toArr(s.val()))));
-      offs.push(onValue(p("sessions"), (s) => setSessions(toArr(s.val()))));
+      offs.push(onValue(p("sessions"), (s) => { setSessions(toArr(s.val())); setSessionsLoaded(true); }));
       offs.push(onValue(p("claims"), (s) => setClaims(toArr(s.val()).map((c) => ({ ...c, sessionIds: c.sessionIds || [] })))));
       offs.push(onValue(p("settings"), (s) => { const v = s.val(); if (v) setSettings(v); }));
       offs.push(onValue(p("payProof"), (s) => setPayProof(s.val() || {})));
@@ -1193,24 +1210,30 @@ export default function HostIncome() {
   }, [authUser, profile?.status]);
 
   // --- Admin: subscribe semua pengguna ---
+  // Admin: semua user. Affiliate: HANYA user yang dirujuk oleh kod dia (query — dikuatkuasa oleh rules).
+  const affCode = (profile && profile.affiliate && profile.affiliate.code) || "";
   useEffect(() => {
     if (!USE_FB || (!isAdmin && !isAffiliate) || !fb.current) { setUsers([]); return; }
-    const off = fb.current.onValue(fb.current.usersPath(), (s) => {
+    const { onValue, usersPath, query, orderByChild, equalTo } = fb.current;
+    if (!isAdmin && !affCode) { setUsers([]); return; }
+    const src = isAdmin ? usersPath() : query(usersPath(), orderByChild("referredBy"), equalTo(affCode));
+    const off = onValue(src, (s) => {
       const v = s.val() || {};
       setUsers(Object.entries(v).map(([uid, u]) => ({ uid, ...u })));
-    });
+    }, (err) => { console.error(err); setUsers([]); });
     return () => off && off();
-  }, [isAdmin, isAffiliate]);
+  }, [isAdmin, isAffiliate, affCode]);
 
   // --- Auth actions ---
   async function login(email, password) {
     const { signInWithEmailAndPassword } = fb.current.authMod;
     await signInWithEmailAndPassword(fb.current.auth, email, password);
   }
-  async function register(email, password, name, refCode, phone) {
+  async function register(email, password, name, refCode, phone, accType) {
     const { createUserWithEmailAndPassword, updateProfile } = fb.current.authMod;
     pendingRef.current = refCode || null;
     pendingPhone.current = phone || null;
+    pendingAccType.current = accType || null;
     const cred = await createUserWithEmailAndPassword(fb.current.auth, email, password);
     if (name) { try { await updateProfile(cred.user, { displayName: name }); } catch (e) {} }
     await ensureUser(cred.user.uid, email, name, refCode, phone);
@@ -1227,11 +1250,16 @@ export default function HostIncome() {
   }
   async function logout() {
     try { const { signOut } = fb.current.authMod; await signOut(fb.current.auth); } catch (e) {}
-    setProfile(null); setCloud(false); setBrands([]); setSessions([]); setClaims([]); setPayProof({}); setPage("dashboard");
+    setProfile(null); setCloud(false); setBrands([]); setSessions([]); setClaims([]); setPayProof({}); setCompany(null); setTeam({}); setSessionsLoaded(false); setPage("dashboard");
   }
   // --- Admin actions ---
   function setUserRole(uid, role) { fb.current.update(fb.current.usersPath(uid), { role }); flash("Role dikemaskini."); }
-  function setUserStatus(uid, status) { fb.current.update(fb.current.usersPath(uid), { status }); flash(status === "active" ? "Akaun diaktifkan." : "Akaun digantung."); }
+  function setUserStatus(uid, status) {
+    const u = users.find((x) => x.uid === uid);
+    const patch = { status };
+    if (status === "active" && u && u.status === "pending" && u.accountType === "brand" && u.role === "host") patch.role = "brand"; // daftar sebagai Brand → jadi akaun Brand bila diluluskan
+    fb.current.update(fb.current.usersPath(uid), patch); flash(status === "active" ? "Akaun diaktifkan." : "Akaun digantung.");
+  }
   function setUserBilling(uid, month, val) { fb.current.update(fb.current.usersPath(uid), { ["billing/" + month]: val }); flash(val === "open" ? "Langganan dibuka." : "Langganan ditutup."); }
   function setUserBillingMulti(uid, patch) { const up = {}; Object.entries(patch).forEach(([m, v]) => { up["billing/" + m] = v; }); fb.current.update(fb.current.usersPath(uid), up); flash("Langganan dikemaskini."); }
   function setUserAffiliate(uid, obj) { fb.current.update(fb.current.usersPath(uid), { affiliate: obj }); flash("Tetapan affiliate disimpan."); }
@@ -1252,7 +1280,142 @@ export default function HostIncome() {
   function deleteAffiliatePayout(uid, id) { fb.current.update(fb.current.usersPath(uid), { ["affiliate/payouts/" + id]: null }); flash("Rekod bayaran dipadam."); }
   function deleteUserRecord(uid) { fb.current.remove(fb.current.usersPath(uid)); fb.current.remove(fb.current.ref(fb.current.database, `${FB_ROOT}/data/${uid}`)); flash("Rekod & data dipadam."); }
 
-  const data = useMemo(() => deriveAll(sessions, brands, claims), [sessions, brands, claims]);
+  /* ===================== MOD TEAM (Brand ↔ Host) ===================== */
+  const cref = (path) => fb.current.ref(fb.current.database, `${FB_ROOT}/${path}`);
+
+  // --- Akaun Brand: langgan keseluruhan nod syarikat sendiri
+  useEffect(() => {
+    if (!USE_FB || !authUser || !profile || !isBrand || profile.status !== "active" || !fb.current) { setCompany(null); return; }
+    const off = fb.current.onValue(cref(`companies/${authUser.uid}`), (s) => setCompany(s.val() || {}), (e) => { console.error(e); setCompany({}); });
+    return () => off && off();
+  }, [authUser, isBrand, profile?.status]);
+
+  // --- Akaun Host: langgan data team bagi setiap syarikat yang disambung
+  const linkedCids = useMemo(() => [...new Set(brands.map((b) => b.companyId).filter(Boolean))].sort().join(","), [brands]);
+  useEffect(() => {
+    if (!USE_FB || !authUser || !cloud || !fb.current || isBrand || !linkedCids) { setTeam({}); return; }
+    const uid = authUser.uid; const offs = [];
+    linkedCids.split(",").forEach((cid) => {
+      const sub = (path, key) => offs.push(fb.current.onValue(cref(`companies/${cid}/${path}`),
+        (s) => setTeam((t) => ({ ...t, [cid]: { ...(t[cid] || {}), [key]: s.val(), [key + "Loaded"]: true, [key + "Err"]: false } })),
+        () => setTeam((t) => ({ ...t, [cid]: { ...(t[cid] || {}), [key]: null, [key + "Loaded"]: true, [key + "Err"]: true } }))));
+      sub(`members/${uid}`, "member");
+      sub("profile", "profile");
+      sub(`sessions/${uid}`, "mirror");
+      sub(`verify/${uid}`, "verify");
+      sub(`adjustments/${uid}`, "adjustments");
+      sub(`payouts/${uid}`, "payouts");
+    });
+    return () => offs.forEach((o) => o && o());
+  }, [authUser, cloud, linkedCids, isBrand]);
+
+  // --- Host: salin (mirror) slot brand yang disambung ke nod syarikat. Hanya tulis yang berubah.
+  useEffect(() => {
+    if (!cloud || !sessionsLoaded || !fb.current || isBrand || !authUser) return;
+    Object.entries(team).forEach(([cid, t]) => {
+      if (!t.member || t.member.status !== "active" || !t.mirrorLoaded || t.mirrorErr) return;
+      const bIds = new Set(brands.filter((b) => b.companyId === cid).map((b) => b.id));
+      const want = {}; sessions.filter((s) => bIds.has(s.brandId)).forEach((s) => { want[s.id] = mirrorOf(s); });
+      const have = t.mirror || {}; const patch = {}; const base = `${FB_ROOT}/companies/${cid}/sessions/${authUser.uid}/`;
+      Object.entries(want).forEach(([id, m]) => { if (!have[id] || JSON.stringify(mirrorOf(have[id])) !== JSON.stringify(m)) patch[base + id] = m; });
+      Object.keys(have).forEach((id) => { if (!want[id]) patch[base + id] = null; });
+      if (Object.keys(patch).length) fb.current.update(fb.current.ref(fb.current.database), patch).catch((e) => console.error("Sync team gagal:", e));
+    });
+  }, [team, sessions, brands, sessionsLoaded, cloud, isBrand, authUser]);
+
+  // --- Brand berkesan: jika host aktif dalam team, rate/komisen/kitaran ikut syarikat
+  const effBrands = useMemo(() => brands.map((b) => {
+    if (!b.companyId) return b;
+    const t = team[b.companyId];
+    const st = !t || !t.memberLoaded ? "loading" : (t.member ? t.member.status : "removed");
+    if (st !== "active" || !t.profile) return { ...b, teamStatus: st };
+    const p = t.profile;
+    return { ...b, rates: p.rates || b.rates, rate: rateForDate(p, iso(TODAY)), commission: p.commission || { type: "manual" }, weekStart: p.weekStart ?? b.weekStart, controlled: true, teamStatus: "active", companyName: p.name };
+  }), [brands, team]);
+
+  // --- Slot berkesan: rate syarikat + angka yang DISAHKAN brand; status pengesahan & bayaran
+  const effSessions = useMemo(() => {
+    const bMap = Object.fromEntries(effBrands.map((b) => [b.id, b]));
+    const paidByCid = {};
+    Object.entries(team).forEach(([cid, t]) => { paidByCid[cid] = new Set(Object.values(t.payouts || {}).flatMap((p) => p.sessionIds || [])); });
+    return sessions.map((s) => {
+      const b = bMap[s.brandId]; if (!b || !b.controlled) return s;
+      const t = team[b.companyId] || {}; const v = (t.verify || {})[s.id];
+      const rate = rateForDate(b, s.date);
+      let sales = s.sales, commission = s.commission;
+      if (v && v.status === "verified") { sales = Number(v.sales || 0); commission = Number(v.commission || 0); }
+      const income = v && v.status === "rejected" ? 0 : s.hours * rate + Number(commission || 0);
+      return { ...s, rate, sales, commission, income, teamStatus: v ? v.status : "pending", teamNote: v ? v.note || "" : "", teamPaid: !!(paidByCid[b.companyId] && paidByCid[b.companyId].has(s.id)), companyId: b.companyId };
+    });
+  }, [sessions, effBrands, team]);
+
+  const data = useMemo(() => {
+    const d = deriveAll(effSessions, effBrands, claims);
+    const teamLocked = effSessions.filter((s) => s.teamStatus === "verified" || s.teamPaid).map((s) => s.id);
+    return { ...d, lockedSessionIds: new Set([...d.claimedSessionIds, ...teamLocked]) };
+  }, [effSessions, effBrands, claims]);
+
+  // --- Host: sertai / keluar team
+  async function joinCompany(code) {
+    const { get, set } = fb.current;
+    const snap = await get(cref(`companyCodes/${code}`));
+    if (!snap.exists()) throw new Error("Kod syarikat tidak dijumpai.");
+    const cid = snap.val();
+    if (cid === authUser.uid) throw new Error("Tak boleh sertai syarikat sendiri.");
+    const mref = cref(`companies/${cid}/members/${authUser.uid}`);
+    const m = await get(mref);
+    if (!m.exists()) await set(mref, { status: "pending", name: settings.hostName || profile?.name || "", email: profile?.email || authUser.email || "", phone: profile?.phone || settings.phone || "", joinedAt: iso(new Date()) });
+    return cid;
+  }
+  async function leaveCompanyIfUnused(cid, exceptBrandId) {
+    if (brands.some((b) => b.companyId === cid && b.id !== exceptBrandId)) return;
+    try { await fb.current.remove(cref(`companies/${cid}/members/${authUser.uid}`)); } catch (e) { console.error(e); }
+  }
+  async function saveBrandTeam(id, payload, code) {
+    const C = (code || "").trim().toUpperCase();
+    const prev = id ? brands.find((b) => b.id === id) : null;
+    let companyId = prev?.companyId || null, companyCode = prev?.companyCode || null;
+    if (C && C !== companyCode) {
+      if (!cloud) { flash("Ciri Team perlukan akaun log masuk (bukan mod demo)."); return false; }
+      try { const cid = await joinCompany(C); if (companyId && companyId !== cid) await leaveCompanyIfUnused(companyId, id); companyId = cid; companyCode = C; }
+      catch (e) { flash(e.message || "Gagal sertai team."); return false; }
+      flash("Permintaan sertai team dihantar — menunggu kelulusan syarikat.");
+    } else if (!C && companyId) {
+      await leaveCompanyIfUnused(companyId, id); companyId = null; companyCode = null;
+    }
+    const full = { ...payload, companyId, companyCode };
+    if (id) updateBrand({ id, ...full }); else addBrand(full);
+    return true;
+  }
+
+  // --- Brand: tindakan syarikat
+  const myCo = (path) => cref(`companies/${authUser.uid}/${path}`);
+  async function saveCompanyProfile(p, code) {
+    const { get, set, remove } = fb.current;
+    const C = (code || "").trim().toUpperCase();
+    if (!/^[A-Z0-9]{4,20}$/.test(C)) { flash("Kod syarikat: 4–20 huruf/nombor."); return false; }
+    const old = company?.profile?.code;
+    try {
+      if (C !== old) {
+        const s = await get(cref(`companyCodes/${C}`));
+        if (s.exists() && s.val() !== authUser.uid) { flash("Kod sudah digunakan syarikat lain."); return false; }
+        await set(cref(`companyCodes/${C}`), authUser.uid);
+        if (old) await remove(cref(`companyCodes/${old}`));
+      }
+      await set(myCo("profile"), { ...p, code: C, updatedAt: iso(new Date()) });
+      flash("Tetapan syarikat disimpan."); return true;
+    } catch (e) { console.error(e); flash("Gagal simpan — semak sambungan / kebenaran."); return false; }
+  }
+  function setMemberStatus(hostUid, status) { fb.current.update(myCo(`members/${hostUid}`), { status }); flash(status === "active" ? "Host diluluskan." : "Host dikeluarkan dari team."); }
+  function deleteMember(hostUid) { fb.current.remove(myCo(`members/${hostUid}`)); flash("Permintaan dipadam."); }
+  function verifySessions(hostUid, map) { // map: { sid: {status, sales, commission, note, hostSales, hostHours} | null }
+    const patch = {}; Object.entries(map).forEach(([sid, v]) => { patch[sid] = v ? { ...v, at: iso(new Date()) } : null; });
+    fb.current.update(myCo(`verify/${hostUid}`), patch);
+  }
+  function addAdjustment(hostUid, a) { const id = "a" + Date.now(); fb.current.set(myCo(`adjustments/${hostUid}/${id}`), { date: a.date, amount: Number(a.amount || 0), note: a.note || "", at: iso(new Date()) }); flash("Pelarasan ditambah."); }
+  function deleteAdjustment(hostUid, id) { fb.current.remove(myCo(`adjustments/${hostUid}/${id}`)); flash("Pelarasan dipadam."); }
+  function recordPayout(hostUid, payout) { const id = "p" + Date.now() + Math.floor(Math.random() * 1000); return fb.current.set(myCo(`payouts/${hostUid}/${id}`), { ...payout, paidAt: iso(TODAY), at: new Date().toISOString() }); }
+  function deletePayout(hostUid, id) { fb.current.remove(myCo(`payouts/${hostUid}/${id}`)); flash("Rekod bayaran dibatalkan."); }
 
   function upsertSession(s) {
     if (cloud && fb.current) {
@@ -1289,15 +1452,17 @@ export default function HostIncome() {
   }
   function deleteBrand(id) {
     if (sessions.some((s) => s.brandId === id)) { flash("Tak boleh padam — brand ini ada slot direkodkan."); return; }
+    const ob = brands.find((x) => x.id === id);
+    if (cloud && fb.current && ob && ob.companyId) leaveCompanyIfUnused(ob.companyId, id);
     if (cloud && fb.current) { fb.current.remove(fb.current.path(`brands/${id}`)); flash("Brand dipadam."); return; }
     setBrands((prev) => prev.filter((x) => x.id !== id)); flash("Brand dipadam.");
   }
 
   function createClaim(brandId, start, end) {
-    const b = brands.find((x) => x.id === brandId); if (!b) { flash("Sila pilih brand."); return false; }
+    const b = effBrands.find((x) => x.id === brandId); if (!b) { flash("Sila pilih brand."); return false; }
     if (start > end) { flash("Tarikh akhir mesti selepas tarikh mula."); return false; }
     const claimed = new Set(claims.flatMap((c) => c.sessionIds || []));
-    const q = sessions.filter((s) => isDone(s) && s.brandId === brandId && s.date >= start && s.date <= end && !claimed.has(s.id));
+    const q = effSessions.filter((s) => isDone(s) && s.brandId === brandId && s.date >= start && s.date <= end && !claimed.has(s.id));
     if (q.length === 0) { flash("Tiada slot 'Selesai' belum dibil dalam julat ini."); return false; }
     const agg = aggregateOf(q);
     const id = "c" + Date.now();
@@ -1340,7 +1505,12 @@ export default function HostIncome() {
     setSettings((s) => ({ ...s, tutorialSeen: true }));
   }
 
-  const NAV = [
+  const NAV = isBrand ? [
+    { id: "dashboard", label: "Team & Gaji", Icon: Users },
+    { id: "team-ahli", label: "Ahli Team", Icon: UserPlus },
+    { id: "team-tetapan", label: "Tetapan Syarikat", Icon: Building2 },
+    { id: "langganan", label: "Langganan", Icon: Coins },
+  ] : [
     { id: "dashboard", label: "Dashboard", Icon: Home },
     { id: "jadual", label: "Jadual Mingguan", Icon: CalendarRange },
     { id: "claim", label: "Claim / Bil", Icon: ReceiptText },
@@ -1354,7 +1524,7 @@ export default function HostIncome() {
     ...(isAdmin ? [{ id: "affiliate-admin", label: "Affiliate", Icon: Share2 }] : []),
     ...(isAdmin ? [{ id: "admin", label: "Admin", Icon: ShieldCheck }] : []),
   ];
-  const ctx = { brands, sessions, claims, data, settings, setSettings, saveSettings, cloud, upsertSession, deleteSession, addBrand, updateBrand, deleteBrand, createClaim, markClaimPaid, reopenClaim, setClaimAdjustment, setPage, flash, isAdmin, authUser, profile, users, markTutorialSeen, demo, exitDemo, login, register, logout, setUserRole, setUserStatus, setUserBilling, setUserBillingMulti, setUserAffiliate, setUserSubPrice, setUserMonthPrice, deleteUserRecord, resendVerification, reloadUser, payProof, submitPayProof, fetchPayProofs, fetchUserSettings, approvePayment, rejectPayment, setUserReferredBy, setUserReopenPerm, recordAffiliatePayout, deleteAffiliatePayout };
+  const ctx = { brands: effBrands, sessions: effSessions, claims, data, isBrand, company, team, saveBrandTeam, saveCompanyProfile, setMemberStatus, deleteMember, verifySessions, addAdjustment, deleteAdjustment, recordPayout, deletePayout, settings, setSettings, saveSettings, cloud, upsertSession, deleteSession, addBrand, updateBrand, deleteBrand, createClaim, markClaimPaid, reopenClaim, setClaimAdjustment, setPage, flash, isAdmin, authUser, profile, users, markTutorialSeen, demo, exitDemo, login, register, logout, setUserRole, setUserStatus, setUserBilling, setUserBillingMulti, setUserAffiliate, setUserSubPrice, setUserMonthPrice, deleteUserRecord, resendVerification, reloadUser, payProof, submitPayProof, fetchPayProofs, fetchUserSettings, approvePayment, rejectPayment, setUserReferredBy, setUserReopenPerm, recordAffiliatePayout, deleteAffiliatePayout };
 
   if (USE_FB && !demo) {
     if (!authReady) return <FullLoader text="Memuatkan…" />;
@@ -1412,14 +1582,24 @@ export default function HostIncome() {
           </div>
         )}
         <main className="min-w-0 flex-1 px-4 py-6 pb-24 sm:px-6 lg:px-8 lg:py-8 lg:pb-8">
-          {page === "dashboard" && <Dashboard ctx={ctx} />}
-          {page === "jadual" && <JadualMingguan ctx={ctx} />}
-          {page === "claim" && <ClaimPage ctx={ctx} />}
-          {page === "brand" && <BrandPage ctx={ctx} />}
-          {page === "bulanan" && <Bulanan ctx={ctx} />}
-          {page === "invoice" && <Invoice ctx={ctx} />}
-          {page === "pembayaran" && <Pembayaran ctx={ctx} />}
-          {page === "tetapan" && <Tetapan ctx={ctx} />}
+          {isBrand ? (
+            <>
+              {page === "dashboard" && <TeamPage ctx={ctx} />}
+              {page === "team-ahli" && <TeamMembersPage ctx={ctx} />}
+              {page === "team-tetapan" && <CompanySettingsPage ctx={ctx} />}
+            </>
+          ) : (
+            <>
+              {page === "dashboard" && <Dashboard ctx={ctx} />}
+              {page === "jadual" && <JadualMingguan ctx={ctx} />}
+              {page === "claim" && <ClaimPage ctx={ctx} />}
+              {page === "brand" && <BrandPage ctx={ctx} />}
+              {page === "bulanan" && <Bulanan ctx={ctx} />}
+              {page === "invoice" && <Invoice ctx={ctx} />}
+              {page === "pembayaran" && <Pembayaran ctx={ctx} />}
+              {page === "tetapan" && <Tetapan ctx={ctx} />}
+            </>
+          )}
           {page === "langganan" && !isAdmin && <UserSubscriptionPage ctx={ctx} />}
           {page === "affiliate" && isAffiliate && <UserAffiliatePage ctx={ctx} />}
           {page === "affiliate-admin" && isAdmin && <AdminAffiliatePage ctx={ctx} />}
@@ -1431,7 +1611,7 @@ export default function HostIncome() {
 
       {/* MOBILE BOTTOM NAV */}
       <nav className="no-print fixed inset-x-0 bottom-0 z-40 flex items-center justify-around border-t bg-white/95 px-1 py-1.5 backdrop-blur lg:hidden" style={{ borderColor: "#EEF0F4" }}>
-        {NAV.filter((n) => ["dashboard", "jadual", "claim", "invoice", "tetapan"].includes(n.id)).map(({ id, label, Icon }) => {
+        {NAV.filter((n) => ["dashboard", "jadual", "claim", "invoice", "tetapan", "team-ahli", "team-tetapan", "langganan"].includes(n.id)).slice(0, 5).map(({ id, label, Icon }) => {
           const active = page === id;
           return (
             <button key={id} onClick={() => setPage(id)} className="flex flex-1 flex-col items-center gap-0.5 rounded-xl py-1.5 text-[10px] font-bold transition-colors" style={{ color: active ? PURPLE : "#94A3B8" }}>
@@ -1441,7 +1621,7 @@ export default function HostIncome() {
         })}
       </nav>
 
-      {USE_FB && !demo && profile && profile.status === "active" && !loading && !settings.tutorialSeen && <Tutorial onDone={markTutorialSeen} setPage={setPage} />}
+      {USE_FB && !demo && profile && profile.status === "active" && !loading && !isBrand && !settings.tutorialSeen && <Tutorial onDone={markTutorialSeen} setPage={setPage} />}
     </div>
   );
 }
@@ -1488,17 +1668,17 @@ function Sidebar({ NAV, page, setPage, settings, data, ctx }) {
         <div className="h-16 w-16 overflow-hidden rounded-full" style={{ boxShadow: `0 0 0 4px ${LAV}` }}>
           {settings.photo ? <img src={settings.photo} alt="" className="h-full w-full object-cover" /> : <div className="flex h-full w-full items-center justify-center text-xl font-bold text-white" style={{ background: "linear-gradient(135deg,#C084FC,#7C3AED)" }}>{settings.hostName.split(" ").map((w) => w[0]).join("").slice(0, 2)}</div>}
         </div>
-        <p className="mt-3 text-sm font-bold">{settings.hostName}</p><p className="text-xs" style={{ color: SUB }}>{ctx?.profile ? (ctx.profile.role === "admin" ? "Admin" : "Host") : "Host Live"}</p>
+        <p className="mt-3 text-sm font-bold">{ctx?.isBrand ? ((ctx.company && ctx.company.profile && ctx.company.profile.name) || ctx.profile?.name || "Syarikat") : settings.hostName}</p><p className="text-xs" style={{ color: SUB }}>{ctx?.profile ? (ctx.profile.role === "admin" ? "Admin" : ctx.profile.role === "brand" ? "Akaun Brand (Team)" : "Host") : "Host Live"}</p>
       </div>
       <nav className="mt-6 flex flex-col gap-1">
         {NAV.map(({ id, label, Icon }) => { const active = page === id; return (
           <button key={id} onClick={() => setPage(id)} className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-all" style={active ? { background: PURPLE, color: "#fff", boxShadow: "0 6px 16px rgba(109,40,217,0.28)" } : { color: "#52525B", background: "transparent" }} onMouseEnter={(e) => { if (!active) e.currentTarget.style.background = LAV; }} onMouseLeave={(e) => { if (!active) e.currentTarget.style.background = "transparent"; }}><Icon size={18} style={{ color: active ? "#fff" : PURPLE }} />{label}</button>); })}
       </nav>
-      <div className="mt-auto rounded-2xl p-4" style={{ background: LAV }}>
+      {ctx?.isBrand ? <div className="mt-auto" /> : <div className="mt-auto rounded-2xl p-4" style={{ background: LAV }}>
         <p className="text-xs font-bold" style={{ color: PURPLE }}>Ringkasan Bulanan</p><p className="text-[11px]" style={{ color: SUB }}>{data.monthLabel}</p>
         <p className="mt-3 text-[11px] font-medium" style={{ color: SUB }}>Jumlah Pendapatan</p><p className="text-xl font-extrabold" style={{ color: INK }}>{RM(data.monthTotal)}</p>
         <div className="mt-3 flex justify-between border-t pt-3" style={{ borderColor: "#E4E0F5" }}><div><p className="text-[10px]" style={{ color: SUB }}>Jam</p><p className="text-sm font-bold">{H(data.monthHours)} jam</p></div><div><p className="text-[10px]" style={{ color: SUB }}>Sesi</p><p className="text-sm font-bold">{data.monthSessions} sesi</p></div></div>
-      </div>
+      </div>}
       {ctx?.profile && <button onClick={ctx.logout} className="mt-3 flex items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-semibold transition-colors" style={{ borderColor: "#EEF0F4", color: "#DC2626" }}><LogOut size={15} /> Log Keluar</button>}
     </>
   );
@@ -1667,7 +1847,7 @@ function JadualMingguan({ ctx }) {
     if (mode === "month") setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + dir, 1));
     else setCursor(addDays(cursor, dir * (mode === "2week" ? 14 : 7)));
   }
-  function openEdit(s) { if (data.lockedSessionIds.has(s.id)) { flash("Slot dikunci (dalam invois). Buka semula invois di halaman Invoice untuk edit."); return; } setDayView(null); setModal({ date: s.date, session: s }); }
+  function openEdit(s) { if (data.lockedSessionIds.has(s.id)) { flash(s.teamPaid ? "Slot dikunci — sudah dibayar oleh syarikat." : s.teamStatus === "verified" ? "Slot dikunci — sudah disahkan oleh syarikat. Minta syarikat batalkan pengesahan untuk edit." : "Slot dikunci (dalam invois). Buka semula invois di halaman Invoice untuk edit."); return; } setDayView(null); setModal({ date: s.date, session: s }); }
   function openAdd(date) {
     if (brands.length === 0) { flash("Daftar brand dahulu di halaman Brand."); return; }
     const list = sessions.filter((s) => s.date === date);
@@ -2007,18 +2187,25 @@ function ClaimPage({ ctx }) {
   );
 }
 
-/* ============================================================ 4. BRAND REGISTRY */
-function BrandPage({ ctx }) {
-  const { brands, sessions, addBrand, updateBrand, deleteBrand } = ctx;
-  const blank = { name: "", weekStart: 1, phone: "", address: "", logo: "", rates: [{ from: iso(TODAY), rate: 25 }], commission: { type: "manual" } };
-  const [form, setForm] = useState(blank);
-  const [editId, setEditId] = useState(null);
-
-  function setRate(i, key, val) { const r = form.rates.map((x, idx) => (idx === i ? { ...x, [key]: val } : x)); setForm({ ...form, rates: r }); }
-  function addRate() { const lastRate = form.rates[form.rates.length - 1]?.rate || 25; setForm({ ...form, rates: [...form.rates, { from: iso(TODAY), rate: lastRate }] }); }
-  function removeRate(i) { setForm({ ...form, rates: form.rates.filter((_, idx) => idx !== i) }); }
-
+/* ---------- Editor rate (ikut tarikh) + struktur komisen — dikongsi Brand host & Tetapan Syarikat ---------- */
+function normalizeRatesComm(form) {
+  let rates = (form.rates || []).map((r) => ({ from: r.from, rate: Number(r.rate || 0) })).filter((r) => r.from).sort((a, b) => a.from.localeCompare(b.from));
+  if (rates.length === 0) rates = [{ from: iso(TODAY), rate: 0 }];
   const comm = form.commission || { type: "manual" };
+  const ct = comm.type || "manual";
+  const commission = { type: ct };
+  if (ct === "percent") commission.percent = Number(comm.percent || 0);
+  if (ct === "kpi") { commission.threshold = Number(comm.threshold || 0); commission.percent = Number(comm.percent || 0); }
+  if (ct === "kpi_hourly") { commission.perHour = Number(comm.perHour || 0); commission.percent = Number(comm.percent || 0); }
+  if (ct === "tiered") commission.tiers = (comm.tiers || []).map((t) => ({ min: Number(t.min || 0), percent: Number(t.percent || 0) })).sort((a, b) => a.min - b.min);
+  return { rates, rate: rateForDate({ rates }, iso(TODAY)), commission };
+}
+function RateCommissionFields({ form, setForm }) {
+  const comm = form.commission || { type: "manual" };
+  const rates = form.rates || [];
+  function setRate(i, key, val) { setForm({ ...form, rates: rates.map((x, idx) => (idx === i ? { ...x, [key]: val } : x)) }); }
+  function addRate() { const lastRate = rates[rates.length - 1]?.rate || 25; setForm({ ...form, rates: [...rates, { from: iso(TODAY), rate: lastRate }] }); }
+  function removeRate(i) { setForm({ ...form, rates: rates.filter((_, idx) => idx !== i) }); }
   function setCommType(t) {
     const base = { type: t };
     if (t === "percent") base.percent = comm.percent ?? 5;
@@ -2028,31 +2215,97 @@ function BrandPage({ ctx }) {
     setForm({ ...form, commission: base });
   }
   function setComm(key, val) { setForm({ ...form, commission: { ...comm, [key]: val } }); }
-  function setTier(i, key, val) { const t = (comm.tiers || []).map((x, idx) => (idx === i ? { ...x, [key]: val } : x)); setForm({ ...form, commission: { ...comm, tiers: t } }); }
+  function setTier(i, key, val) { setForm({ ...form, commission: { ...comm, tiers: (comm.tiers || []).map((x, idx) => (idx === i ? { ...x, [key]: val } : x)) } }); }
   function addTier() { setForm({ ...form, commission: { ...comm, tiers: [...(comm.tiers || []), { min: 0, percent: 0 }] } }); }
   function removeTier(i) { setForm({ ...form, commission: { ...comm, tiers: (comm.tiers || []).filter((_, idx) => idx !== i) } }); }
+  return (
+    <>
+      <Field label="Rate Per Hour (RM) — ikut tarikh">
+        <div className="flex flex-col gap-2">
+          {rates.map((r, i) => (
+            <div key={i} className="flex items-center gap-2">
+              <div className="flex items-center gap-1 rounded-xl border px-2.5" style={{ borderColor: "#E6E6EE" }}><span className="text-xs" style={{ color: SUB }}>RM</span><input type="number" value={r.rate} onChange={(e) => setRate(i, "rate", e.target.value)} className="w-14 bg-transparent py-2.5 text-sm outline-none" /></div>
+              <span className="text-xs" style={{ color: SUB }}>dari</span>
+              <input type="date" value={r.from} onChange={(e) => setRate(i, "from", e.target.value)} className="min-w-0 flex-1 rounded-xl border px-2.5 py-2.5 text-sm outline-none" style={{ borderColor: "#E6E6EE" }} />
+              {rates.length > 1 && <button onClick={() => removeRate(i)} className="rounded-lg border p-2" style={{ borderColor: "#FECACA" }}><Trash2 size={13} style={{ color: "#DC2626" }} /></button>}
+            </div>
+          ))}
+          <button onClick={addRate} className="inline-flex items-center gap-1 self-start text-xs font-bold" style={{ color: PURPLE }}><Plus size={13} /> Tambah kenaikan rate</button>
+        </div>
+      </Field>
+      <p className="-mt-2 text-xs" style={{ color: SUB }}>Slot guna rate mengikut tarikhnya. Cth: RM45 mulai 1 Julai — slot Jun kekal RM40.</p>
+      <div className="rounded-xl border p-3" style={{ borderColor: "#EEF0F4", background: "#FCFBFE" }}>
+        <Field label="Struktur Komisen">
+          <Select value={comm.type} onChange={setCommType}>
+            <option value="manual">Manual — isi sendiri setiap slot</option>
+            <option value="percent">Peratus dari jumlah sales</option>
+            <option value="kpi">Selepas KPI — baki × %</option>
+            <option value="kpi_hourly">KPI ikut jam — RM/jam × %</option>
+            <option value="tiered">Berperingkat — capai RM, dapat %</option>
+          </Select>
+        </Field>
+        {comm.type === "percent" && (
+          <div className="mt-3"><Field label="Peratus dari sales (%)"><Input type="number" value={comm.percent ?? ""} onChange={(v) => setComm("percent", v)} placeholder="cth: 10" /></Field><p className="mt-1 text-[11px]" style={{ color: SUB }}>Komisen = sales × %. Cth sales RM100 × 10% = RM10.</p></div>
+        )}
+        {comm.type === "kpi" && (
+          <div className="mt-3 grid grid-cols-2 gap-3"><Field label="Sasaran KPI (RM)"><Input type="number" value={comm.threshold ?? ""} onChange={(v) => setComm("threshold", v)} placeholder="cth: 800" /></Field><Field label="Peratus baki (%)"><Input type="number" value={comm.percent ?? ""} onChange={(v) => setComm("percent", v)} placeholder="cth: 20" /></Field><p className="col-span-2 -mt-1 text-[11px]" style={{ color: SUB }}>Komisen = (sales − sasaran) × %. Cth sales RM1000, sasaran RM800 → RM200 × 20% = RM40. Bawah sasaran = RM0.</p></div>
+        )}
+        {comm.type === "kpi_hourly" && (
+          <div className="mt-3 grid grid-cols-2 gap-3"><Field label="KPI per jam (RM)"><Input type="number" value={comm.perHour ?? ""} onChange={(v) => setComm("perHour", v)} placeholder="cth: 400" /></Field><Field label="Peratus baki (%)"><Input type="number" value={comm.percent ?? ""} onChange={(v) => setComm("percent", v)} placeholder="cth: 10" /></Field><p className="col-span-2 -mt-1 text-[11px]" style={{ color: SUB }}>Sasaran = jam × RM/jam, dibundar <b>ke bawah</b> setiap ½ jam. Cth RM400/jam: 2j → RM800; 2j 30m → RM1000; 2j 15m → masih RM800. Komisen = (sales − sasaran) × %.</p></div>
+        )}
+        {comm.type === "tiered" && (
+          <div className="mt-3">
+            <div className="mb-1 flex flex-col gap-2">
+              {(comm.tiers || []).map((t, i) => (
+                <div key={i} className="flex items-center gap-2">
+                  <span className="text-xs" style={{ color: SUB }}>≥ RM</span>
+                  <input type="number" value={t.min} onChange={(e) => setTier(i, "min", e.target.value)} className="w-20 rounded-xl border px-2.5 py-2 text-sm outline-none" style={{ borderColor: "#E6E6EE" }} />
+                  <span className="text-xs" style={{ color: SUB }}>dapat</span>
+                  <input type="number" value={t.percent} onChange={(e) => setTier(i, "percent", e.target.value)} className="w-16 rounded-xl border px-2.5 py-2 text-sm outline-none" style={{ borderColor: "#E6E6EE" }} />
+                  <span className="text-xs" style={{ color: SUB }}>%</span>
+                  {(comm.tiers || []).length > 1 && <button onClick={() => removeTier(i)} className="rounded-lg border p-1.5" style={{ borderColor: "#FECACA" }}><Trash2 size={12} style={{ color: "#DC2626" }} /></button>}
+                </div>
+              ))}
+            </div>
+            <button onClick={addTier} className="inline-flex items-center gap-1 text-xs font-bold" style={{ color: PURPLE }}><Plus size={13} /> Tambah peringkat</button>
+            <p className="mt-1 text-[11px]" style={{ color: SUB }}>Komisen = sales × % peringkat tertinggi yang dicapai. Cth ≥RM1000 → 5%, ≥RM2000 → 6%.</p>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+function TeamBadge({ b }) {
+  if (!b.companyId) return null;
+  if (b.controlled) return <Pill tone="purple"><Users size={11} /> Team: {b.companyName || b.companyCode}</Pill>;
+  if (b.teamStatus === "pending" || b.teamStatus === "loading") return <Pill tone="amber">Menunggu kelulusan {b.companyCode}</Pill>;
+  return <Pill tone="red">Tidak aktif dalam team {b.companyCode}</Pill>;
+}
 
-  function submit() {
+/* ============================================================ 4. BRAND REGISTRY */
+function BrandPage({ ctx }) {
+  const { brands, sessions, saveBrandTeam, deleteBrand } = ctx;
+  const blank = { name: "", weekStart: 1, phone: "", address: "", logo: "", rates: [{ from: iso(TODAY), rate: 25 }], commission: { type: "manual" }, companyCode: "" };
+  const [form, setForm] = useState(blank);
+  const [editId, setEditId] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const editing = editId ? brands.find((b) => b.id === editId) : null;
+  const controlled = !!(editing && editing.controlled && (form.companyCode || "").toUpperCase() === (editing.companyCode || ""));
+
+  async function submit() {
     if (!form.name.trim()) { ctx.flash("Sila isi nama brand."); return; }
-    let rates = form.rates.map((r) => ({ from: r.from, rate: Number(r.rate || 0) })).filter((r) => r.from).sort((a, b) => a.from.localeCompare(b.from));
-    if (rates.length === 0) rates = [{ from: iso(TODAY), rate: 0 }];
-    const current = rateForDate({ rates }, iso(TODAY));
-    const ct = comm.type || "manual";
-    let commission = { type: ct };
-    if (ct === "percent") commission.percent = Number(comm.percent || 0);
-    if (ct === "kpi") { commission.threshold = Number(comm.threshold || 0); commission.percent = Number(comm.percent || 0); }
-    if (ct === "kpi_hourly") { commission.perHour = Number(comm.perHour || 0); commission.percent = Number(comm.percent || 0); }
-    if (ct === "tiered") commission.tiers = (comm.tiers || []).map((t) => ({ min: Number(t.min || 0), percent: Number(t.percent || 0) })).sort((a, b) => a.min - b.min);
-    const payload = { name: form.name.trim(), weekStart: Number(form.weekStart), phone: form.phone.trim(), address: form.address.trim(), logo: form.logo, rate: current, rates, commission };
-    if (editId) { updateBrand({ id: editId, ...payload }); setEditId(null); }
-    else addBrand(payload);
-    setForm(blank);
+    const rc = normalizeRatesComm(form);
+    const payload = { name: form.name.trim(), weekStart: Number(form.weekStart), phone: form.phone.trim(), address: form.address.trim(), logo: form.logo, ...rc };
+    setBusy(true);
+    const ok = await saveBrandTeam(editId, payload, form.companyCode || "");
+    setBusy(false);
+    if (ok) { setEditId(null); setForm(blank); }
   }
   function edit(b) {
     setEditId(b.id);
     const rates = (b.rates && b.rates.length) ? b.rates.map((r) => ({ ...r })) : [{ from: iso(TODAY), rate: b.rate }];
     const commission = b.commission ? { ...b.commission, tiers: b.commission.tiers ? b.commission.tiers.map((t) => ({ ...t })) : undefined } : { type: "manual" };
-    setForm({ name: b.name, weekStart: b.weekStart, phone: b.phone || "", address: b.address || "", logo: b.logo || "", rates, commission });
+    setForm({ name: b.name, weekStart: b.weekStart, phone: b.phone || "", address: b.address || "", logo: b.logo || "", rates, commission, companyCode: b.companyCode || "" });
   }
   return (
     <>
@@ -2066,7 +2319,7 @@ function BrandPage({ ctx }) {
               const tiers = (b.rates && b.rates.length > 1);
               return (
                 <div key={b.id} className="flex items-center justify-between gap-3 rounded-xl border p-3.5" style={{ borderColor: "#F1F0F6" }}>
-                  <div className="flex min-w-0 items-center gap-3"><LogoBox src={b.logo} name={b.name} color={b.color} size={40} /><div className="min-w-0"><p className="truncate text-sm font-bold">{b.name}</p><p className="truncate text-xs" style={{ color: SUB }}>{RM(b.rate)}/jam{tiers ? " (berperingkat)" : ""} · kitaran {DAYS_MS[b.weekStart]} · {count} slot</p>{tiers && <p className="truncate text-[11px]" style={{ color: PURPLE }}>{[...b.rates].sort((a, c) => a.from.localeCompare(c.from)).map((r) => `${RM(r.rate)} dari ${fmtDateShort(r.from)}`).join(" → ")}</p>}</div></div>
+                  <div className="flex min-w-0 items-center gap-3"><LogoBox src={b.logo} name={b.name} color={b.color} size={40} /><div className="min-w-0"><p className="truncate text-sm font-bold">{b.name}</p><p className="truncate text-xs" style={{ color: SUB }}>{RM(b.rate)}/jam{tiers ? " (berperingkat)" : ""} · kitaran {DAYS_MS[b.weekStart]} · {count} slot</p>{tiers && <p className="truncate text-[11px]" style={{ color: PURPLE }}>{[...b.rates].sort((a, c) => a.from.localeCompare(c.from)).map((r) => `${RM(r.rate)} dari ${fmtDateShort(r.from)}`).join(" → ")}</p>}{b.companyId && <div className="mt-1"><TeamBadge b={b} /></div>}</div></div>
                   <div className="flex shrink-0 items-center gap-1.5"><button onClick={() => edit(b)} className="rounded-lg border p-2" style={{ borderColor: "#EEF0F4" }}><Pencil size={14} style={{ color: PURPLE }} /></button><button onClick={() => deleteBrand(b.id)} className="rounded-lg border p-2" style={{ borderColor: "#FECACA" }}><Trash2 size={14} style={{ color: "#DC2626" }} /></button></div>
                 </div>
               );
@@ -2077,65 +2330,26 @@ function BrandPage({ ctx }) {
           <div className="flex flex-col gap-4">
             <Field label="Logo Company"><ImageUpload value={form.logo} onChange={(v) => setForm({ ...form, logo: v })} label="Muat Naik Logo" fallback={form.name ? form.name[0] : "?"} bg={PURPLE} /></Field>
             <Field label="Nama Brand / Company"><Input value={form.name} placeholder="cth: Glow Skincare Sdn Bhd" onChange={(v) => setForm({ ...form, name: v })} /></Field>
-            <Field label="Rate Per Hour (RM) — ikut tarikh">
-              <div className="flex flex-col gap-2">
-                {form.rates.map((r, i) => (
-                  <div key={i} className="flex items-center gap-2">
-                    <div className="flex items-center gap-1 rounded-xl border px-2.5" style={{ borderColor: "#E6E6EE" }}><span className="text-xs" style={{ color: SUB }}>RM</span><input type="number" value={r.rate} onChange={(e) => setRate(i, "rate", e.target.value)} className="w-14 bg-transparent py-2.5 text-sm outline-none" /></div>
-                    <span className="text-xs" style={{ color: SUB }}>dari</span>
-                    <input type="date" value={r.from} onChange={(e) => setRate(i, "from", e.target.value)} className="min-w-0 flex-1 rounded-xl border px-2.5 py-2.5 text-sm outline-none" style={{ borderColor: "#E6E6EE" }} />
-                    {form.rates.length > 1 && <button onClick={() => removeRate(i)} className="rounded-lg border p-2" style={{ borderColor: "#FECACA" }}><Trash2 size={13} style={{ color: "#DC2626" }} /></button>}
-                  </div>
-                ))}
-                <button onClick={addRate} className="inline-flex items-center gap-1 self-start text-xs font-bold" style={{ color: PURPLE }}><Plus size={13} /> Tambah kenaikan rate</button>
-              </div>
-            </Field>
-            <p className="-mt-2 text-xs" style={{ color: SUB }}>Slot guna rate mengikut tarikhnya. Cth: RM45 mulai 1 Julai — slot Jun kekal RM40.</p>
-            <Field label="Hari Mula Bil"><Select value={form.weekStart} onChange={(v) => setForm({ ...form, weekStart: Number(v) })}>{[1, 2, 3, 4, 5, 6, 0].map((d) => <option key={d} value={d}>{DAYS_MS[d]}</option>)}</Select></Field>
-
-            <div className="rounded-xl border p-3" style={{ borderColor: "#EEF0F4", background: "#FCFBFE" }}>
-              <Field label="Struktur Komisen">
-                <Select value={comm.type} onChange={setCommType}>
-                  <option value="manual">Manual — isi sendiri setiap slot</option>
-                  <option value="percent">Peratus dari jumlah sales</option>
-                  <option value="kpi">Selepas KPI — baki × %</option>
-                  <option value="kpi_hourly">KPI ikut jam — RM/jam × %</option>
-                  <option value="tiered">Berperingkat — capai RM, dapat %</option>
-                </Select>
-              </Field>
-              {comm.type === "percent" && (
-                <div className="mt-3"><Field label="Peratus dari sales (%)"><Input type="number" value={comm.percent ?? ""} onChange={(v) => setComm("percent", v)} placeholder="cth: 10" /></Field><p className="mt-1 text-[11px]" style={{ color: SUB }}>Komisen = sales × %. Cth sales RM100 × 10% = RM10.</p></div>
-              )}
-              {comm.type === "kpi" && (
-                <div className="mt-3 grid grid-cols-2 gap-3"><Field label="Sasaran KPI (RM)"><Input type="number" value={comm.threshold ?? ""} onChange={(v) => setComm("threshold", v)} placeholder="cth: 800" /></Field><Field label="Peratus baki (%)"><Input type="number" value={comm.percent ?? ""} onChange={(v) => setComm("percent", v)} placeholder="cth: 20" /></Field><p className="col-span-2 -mt-1 text-[11px]" style={{ color: SUB }}>Komisen = (sales − sasaran) × %. Cth sales RM1000, sasaran RM800 → RM200 × 20% = RM40. Bawah sasaran = RM0.</p></div>
-              )}
-              {comm.type === "kpi_hourly" && (
-                <div className="mt-3 grid grid-cols-2 gap-3"><Field label="KPI per jam (RM)"><Input type="number" value={comm.perHour ?? ""} onChange={(v) => setComm("perHour", v)} placeholder="cth: 400" /></Field><Field label="Peratus baki (%)"><Input type="number" value={comm.percent ?? ""} onChange={(v) => setComm("percent", v)} placeholder="cth: 10" /></Field><p className="col-span-2 -mt-1 text-[11px]" style={{ color: SUB }}>Sasaran = jam × RM/jam, dibundar <b>ke bawah</b> setiap ½ jam. Cth RM400/jam: 2j → RM800; 2j 30m → RM1000; 2j 15m → masih RM800. Komisen = (sales − sasaran) × %.</p></div>
-              )}
-              {comm.type === "tiered" && (
-                <div className="mt-3">
-                  <div className="mb-1 flex flex-col gap-2">
-                    {(comm.tiers || []).map((t, i) => (
-                      <div key={i} className="flex items-center gap-2">
-                        <span className="text-xs" style={{ color: SUB }}>≥ RM</span>
-                        <input type="number" value={t.min} onChange={(e) => setTier(i, "min", e.target.value)} className="w-20 rounded-xl border px-2.5 py-2 text-sm outline-none" style={{ borderColor: "#E6E6EE" }} />
-                        <span className="text-xs" style={{ color: SUB }}>dapat</span>
-                        <input type="number" value={t.percent} onChange={(e) => setTier(i, "percent", e.target.value)} className="w-16 rounded-xl border px-2.5 py-2 text-sm outline-none" style={{ borderColor: "#E6E6EE" }} />
-                        <span className="text-xs" style={{ color: SUB }}>%</span>
-                        {(comm.tiers || []).length > 1 && <button onClick={() => removeTier(i)} className="rounded-lg border p-1.5" style={{ borderColor: "#FECACA" }}><Trash2 size={12} style={{ color: "#DC2626" }} /></button>}
-                      </div>
-                    ))}
-                  </div>
-                  <button onClick={addTier} className="inline-flex items-center gap-1 text-xs font-bold" style={{ color: PURPLE }}><Plus size={13} /> Tambah peringkat</button>
-                  <p className="mt-1 text-[11px]" style={{ color: SUB }}>Komisen = sales × % peringkat tertinggi yang dicapai. Cth ≥RM1000 → 5%, ≥RM2000 → 6%.</p>
-                </div>
-              )}
+            <div className="rounded-xl border p-3" style={{ borderColor: "#E4E0F5", background: LAV }}>
+              <Field label="Kod Syarikat (Team) — pilihan"><Input value={form.companyCode || ""} placeholder="cth: GLOW1234" onChange={(v) => setForm({ ...form, companyCode: v.toUpperCase().replace(/[^A-Z0-9]/g, "") })} /></Field>
+              <p className="mt-1 text-[11px]" style={{ color: SUB }}>Isi jika brand ini guna HostIncome untuk urus team host. Brand akan sahkan jualan/komisen & rekod bayaran gaji anda. Kosongkan untuk keluar dari team.</p>
             </div>
+            {controlled ? (
+              <div className="rounded-xl border p-3 text-xs" style={{ borderColor: "#E4E0F5", background: "#FCFBFE", color: "#475569" }}>
+                <p className="flex items-center gap-1.5 text-sm font-bold" style={{ color: PURPLE }}><Lock size={14} /> Rate & komisen dikawal oleh {editing.companyName || "syarikat"}</p>
+                <p className="mt-1">Rate semasa <b>{RM(editing.rate)}/jam</b> · Komisen: <b>{commissionRuleLabel(editing.commission)}</b> · Kitaran gaji bermula <b>{DAYS_MS[editing.weekStart]}</b>.</p>
+              </div>
+            ) : (
+              <>
+                <RateCommissionFields form={form} setForm={setForm} />
+                <Field label="Hari Mula Bil"><Select value={form.weekStart} onChange={(v) => setForm({ ...form, weekStart: Number(v) })}>{[1, 2, 3, 4, 5, 6, 0].map((d) => <option key={d} value={d}>{DAYS_MS[d]}</option>)}</Select></Field>
+              </>
+            )}
             <Field label="No. Telefon"><Input value={form.phone} placeholder="+60 3-0000 0000" onChange={(v) => setForm({ ...form, phone: v })} /></Field>
             <Field label="Alamat"><Input value={form.address} placeholder="Alamat penuh syarikat" onChange={(v) => setForm({ ...form, address: v })} /></Field>
             <div className="flex gap-2">
               {editId && <button onClick={() => { setEditId(null); setForm(blank); }} className="rounded-xl border px-4 py-2.5 text-sm font-semibold" style={{ borderColor: "#EEF0F4", color: SUB }}>Batal</button>}
-              <button onClick={submit} className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold text-white" style={{ background: "linear-gradient(135deg,#7C3AED,#6D28D9)", boxShadow: "0 8px 18px rgba(109,40,217,0.28)" }}><CheckCircle2 size={16} /> {editId ? "Simpan" : "Daftar Brand"}</button>
+              <button disabled={busy} onClick={submit} className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold text-white" style={{ background: busy ? "#CBD5E1" : "linear-gradient(135deg,#7C3AED,#6D28D9)", boxShadow: "0 8px 18px rgba(109,40,217,0.28)" }}><CheckCircle2 size={16} /> {busy ? "Sebentar…" : editId ? "Simpan" : "Daftar Brand"}</button>
             </div>
           </div>
         </Panel>
@@ -2481,6 +2695,7 @@ function Pembayaran({ ctx }) {
           </table>
         </div>
       </Panel>
+      <HostTeamPayments ctx={ctx} />
     </>
   );
 }
@@ -2533,5 +2748,455 @@ function Tetapan({ ctx }) {
         </Panel>
       </div>
     </>
+  );
+}
+
+/* ============================================================ 9. MOD TEAM — helper */
+// Salinan slot host yang dihantar ke nod syarikat (bentuk tetap supaya mudah dibanding).
+function mirrorOf(s) {
+  return { date: s.date || "", start: s.start || "", end: s.end || "", hours: Number(s.hours) || 0, sales: Number(s.sales) || 0, commission: Number(s.commission) || 0, status: s.status || "", kpi: !!s.kpi, note: s.note || "", hostBrandId: s.hostBrandId || s.brandId || "" };
+}
+const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const PAY_CYCLES = [["weekly", "Mingguan"], ["biweekly", "2 Minggu"], ["monthly", "Bulanan"]];
+function payPeriod(p, mode, refStr) {
+  const ws = Number(p && p.weekStart != null ? p.weekStart : 1);
+  if (mode === "weekly") { const s = cycleStart(refStr, ws); return { start: s, end: iso(addDays(parseISO(s), 6)) }; }
+  if (mode === "biweekly") {
+    const anchor = cycleStart((p && p.payAnchor) || "2026-01-05", ws);
+    const diff = Math.round((parseISO(refStr) - parseISO(anchor)) / 86400000);
+    const s = iso(addDays(parseISO(anchor), Math.floor(diff / 14) * 14));
+    return { start: s, end: iso(addDays(parseISO(s), 13)) };
+  }
+  const d = parseISO(refStr);
+  return { start: iso(new Date(d.getFullYear(), d.getMonth(), 1)), end: iso(new Date(d.getFullYear(), d.getMonth() + 1, 0)) };
+}
+function shiftRef(mode, refStr, dir) {
+  if (mode === "weekly") return iso(addDays(parseISO(refStr), 7 * dir));
+  if (mode === "biweekly") return iso(addDays(parseISO(refStr), 14 * dir));
+  const d = parseISO(refStr); return iso(new Date(d.getFullYear(), d.getMonth() + dir, 1));
+}
+// Kiraan gaji seorang host dalam satu tempoh — semua angka dari sisi syarikat.
+function teamCalc(company, hostUid, start, end) {
+  const p = (company && company.profile) || {};
+  const all = Object.entries(((company && company.sessions) || {})[hostUid] || {}).map(([id, s]) => ({ id, ...s }));
+  const inP = all.filter((s) => s.date >= start && s.date <= end).sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
+  const ver = ((company && company.verify) || {})[hostUid] || {};
+  const payouts = Object.entries(((company && company.payouts) || {})[hostUid] || {}).map(([id, v]) => ({ id, ...v })).sort((a, b) => (b.at || "").localeCompare(a.at || ""));
+  const paidS = new Set(payouts.flatMap((x) => x.sessionIds || []));
+  const paidA = new Set(payouts.flatMap((x) => x.adjIds || []));
+  const rows = inP.filter(isDone).map((s) => {
+    const rate = rateForDate(p, s.date); const hourly = r2(s.hours * rate);
+    const auto = computeCommission(p, s.sales, s.hours);
+    const repComm = r2(auto != null ? auto : s.commission);
+    const v = ver[s.id]; const vstatus = v ? v.status : "pending";
+    const sales = vstatus === "verified" ? Number(v.sales || 0) : Number(s.sales || 0);
+    const comm = vstatus === "verified" ? r2(v.commission) : repComm;
+    const total = vstatus === "rejected" ? 0 : r2(hourly + comm);
+    const changed = vstatus === "verified" && (Number(v.hostSales) !== Number(s.sales || 0) || Number(v.hostHours) !== Number(s.hours || 0));
+    return { ...s, rate, hourly, repSales: Number(s.sales || 0), repComm, sales, comm, total, vstatus, vnote: (v && v.note) || "", paid: paidS.has(s.id), changed };
+  });
+  const adjs = Object.entries(((company && company.adjustments) || {})[hostUid] || {}).map(([id, a]) => ({ id, ...a, amount: Number(a.amount || 0), paid: paidA.has(id) })).filter((a) => a.date >= start && a.date <= end).sort((a, b) => a.date.localeCompare(b.date));
+  const verified = rows.filter((r) => r.vstatus === "verified");
+  const payS = verified.filter((r) => !r.paid); const payA = adjs.filter((a) => !a.paid);
+  const sum = (arr, f) => r2(arr.reduce((a, x) => a + f(x), 0));
+  return {
+    rows, adjs, payouts, planned: inP.filter((s) => !isDone(s)).length,
+    pendingCount: rows.filter((r) => r.vstatus === "pending").length,
+    rejectedCount: rows.filter((r) => r.vstatus === "rejected").length,
+    verifiedCount: verified.length,
+    hours: sum(rows.filter((r) => r.vstatus !== "rejected"), (r) => r.hours),
+    salesVerified: sum(verified, (r) => r.sales), commission: sum(verified, (r) => r.comm), hourly: sum(verified, (r) => r.hourly),
+    adjTotal: sum(adjs, (a) => a.amount),
+    total: r2(sum(verified, (r) => r.total) + sum(adjs, (a) => a.amount)),
+    paidAmount: r2(sum(verified.filter((r) => r.paid), (r) => r.total) + sum(adjs.filter((a) => a.paid), (a) => a.amount)),
+    payS, payA, payable: r2(sum(payS, (r) => r.total) + sum(payA, (a) => a.amount)),
+  };
+}
+function buildPayout(c, per, ref) {
+  return { start: per.start, end: per.end, sessionIds: c.payS.map((r) => r.id), adjIds: c.payA.map((a) => a.id), sessions: c.payS.length, hours: r2(c.payS.reduce((a, r) => a + r.hours, 0)), hourly: r2(c.payS.reduce((a, r) => a + r.hourly, 0)), commission: r2(c.payS.reduce((a, r) => a + r.comm, 0)), adjustment: r2(c.payA.reduce((a, x) => a + x.amount, 0)), total: c.payable, ref: ref || "" };
+}
+function downloadCSV(filename, rows) {
+  const esc = (v) => { const t = v == null ? "" : String(v); return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  const csv = "﻿" + rows.map((r) => r.map(esc).join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a"); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+const VSTAT = { pending: ["amber", "Menunggu"], verified: ["green", "Disahkan"], rejected: ["red", "Ditolak"] };
+
+/* ============================================================ 10. BRAND — TEAM & GAJI */
+function TeamPage({ ctx }) {
+  const { company, recordPayout, flash, setPage } = ctx;
+  const p = (company && company.profile) || null;
+  const [mode, setMode] = useState(null);
+  const [refD, setRefD] = useState(iso(TODAY));
+  const [cFrom, setCFrom] = useState(iso(addDays(TODAY, -6)));
+  const [cTo, setCTo] = useState(iso(TODAY));
+  const [openUid, setOpenUid] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  if (company === null) return <><PageHead title="Team & Gaji" /><Panel><p className="py-8 text-center text-sm" style={{ color: SUB }}>Memuatkan data team…</p></Panel></>;
+  if (!p) return (
+    <><PageHead title="Team & Gaji" subtitle="Laporan & gaji semua host dalam team anda." />
+      <Panel><div className="py-8 text-center"><p className="text-sm font-bold">Sediakan profil syarikat dahulu</p><p className="mt-1 text-xs" style={{ color: SUB }}>Tetapkan nama, kod syarikat, kitaran gaji, rate & komisen. Host akan guna kod tersebut untuk sertai team.</p><div className="mt-4"><PrimaryBtn Icon={Building2} onClick={() => setPage("team-tetapan")}>Tetapan Syarikat</PrimaryBtn></div></div></Panel></>
+  );
+
+  const M = mode || p.payCycle || "weekly";
+  const per = M === "custom" ? { start: cFrom <= cTo ? cFrom : cTo, end: cFrom <= cTo ? cTo : cFrom } : payPeriod(p, M, refD);
+  const members = Object.entries(company.members || {}).map(([uid, m]) => ({ uid, ...m })).filter((m) => m.status !== "pending");
+  const rows = members.map((m) => ({ m, c: teamCalc(company, m.uid, per.start, per.end) })).filter((x) => x.m.status === "active" || x.c.rows.length || x.c.adjs.length);
+  const tot = rows.reduce((a, { c }) => ({ total: a.total + c.total, paid: a.paid + c.paidAmount, payable: a.payable + c.payable, pending: a.pending + c.pendingCount, hours: a.hours + c.hours }), { total: 0, paid: 0, payable: 0, pending: 0, hours: 0 });
+  const payableHosts = rows.filter(({ c }) => c.payS.length + c.payA.length > 0);
+
+  async function payAll() {
+    if (payableHosts.length === 0) { flash("Tiada baki untuk dibayar dalam tempoh ini."); return; }
+    if (!confirm(`Tanda DIBAYAR untuk ${payableHosts.length} host, jumlah ${RM(r2(tot.payable))}?\n\nHanya slot yang DISAHKAN + pelarasan dalam tempoh ${rangeLabel(per.start, per.end)}.${tot.pending ? `\n${tot.pending} slot masih menunggu pengesahan dan TIDAK termasuk.` : ""}`)) return;
+    setBusy(true);
+    try { for (const { m, c } of payableHosts) await recordPayout(m.uid, buildPayout(c, per, "")); flash("Bayaran direkodkan untuk semua host."); }
+    catch (e) { console.error(e); flash("Sebahagian bayaran gagal direkod."); }
+    setBusy(false);
+  }
+  function exportCSV() {
+    const out = [[`${p.name || "Syarikat"} — Laporan Gaji Team`], [`Tempoh: ${fmtDate(per.start)} – ${fmtDate(per.end)}`], [],
+      ["Host", "Tarikh", "Masa", "Jam", "Rate (RM)", "Pendapatan Jam (RM)", "Sales Dilapor (RM)", "Sales Disahkan (RM)", "Komisen (RM)", "Status Pengesahan", "Jumlah (RM)", "Dibayar", "Nota"]];
+    rows.forEach(({ m, c }) => {
+      c.rows.forEach((r) => out.push([m.name || m.email, r.date, `${r.start}-${r.end}`, r.hours, r.rate, r.hourly, r.repSales, r.vstatus === "verified" ? r.sales : "", r.comm, VSTAT[r.vstatus][1], r.total, r.paid ? "Ya" : "Belum", r.vnote || r.note || ""]));
+      c.adjs.forEach((a) => out.push([m.name || m.email, a.date, "PELARASAN", "", "", "", "", "", "", "", a.amount, a.paid ? "Ya" : "Belum", a.note || ""]));
+    });
+    out.push([], ["RINGKASAN"], ["Host", "Slot Disahkan", "Slot Menunggu", "Jam", "Sales Disahkan (RM)", "Pendapatan Jam (RM)", "Komisen (RM)", "Pelarasan (RM)", "Jumlah Gaji (RM)", "Sudah Dibayar (RM)", "Baki (RM)"]);
+    rows.forEach(({ m, c }) => out.push([m.name || m.email, c.verifiedCount, c.pendingCount, c.hours, c.salesVerified, c.hourly, c.commission, c.adjTotal, c.total, c.paidAmount, c.payable]));
+    out.push(["JUMLAH", "", tot.pending, r2(tot.hours), "", "", "", "", r2(tot.total), r2(tot.paid), r2(tot.payable)]);
+    downloadCSV(`Gaji-Team-${per.start}_${per.end}.csv`, out);
+  }
+  const Seg = ({ id, t }) => <button onClick={() => setMode(id)} className="rounded-lg px-3 py-1.5 text-xs font-bold" style={M === id ? { background: PURPLE, color: "#fff" } : { color: SUB }}>{t}</button>;
+
+  return (
+    <>
+      <PageHead title="Team & Gaji" subtitle={`${p.name} · kitaran gaji ${(PAY_CYCLES.find((x) => x[0] === p.payCycle) || PAY_CYCLES[0])[1].toLowerCase()} bermula ${DAYS_MS[p.weekStart ?? 1]}`}
+        right={<div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 rounded-xl border bg-white p-1" style={{ borderColor: "#EEF0F4" }}>{PAY_CYCLES.map(([id, t]) => <Seg key={id} id={id} t={t} />)}<Seg id="custom" t="Pilih Tarikh" /></div>
+          {M !== "custom" && <>
+            <button onClick={() => setRefD(shiftRef(M, refD, -1))} className="rounded-xl border bg-white p-2.5" style={{ borderColor: "#EEF0F4" }}><ChevronLeft size={16} style={{ color: PURPLE }} /></button>
+            <div className="min-w-[150px] rounded-xl border bg-white px-3 py-2 text-center text-sm font-semibold" style={{ borderColor: "#EEF0F4" }}>{rangeLabel(per.start, per.end)}</div>
+            <button onClick={() => setRefD(shiftRef(M, refD, 1))} className="rounded-xl border bg-white p-2.5" style={{ borderColor: "#EEF0F4" }}><ChevronRight size={16} style={{ color: PURPLE }} /></button>
+            <button onClick={() => setRefD(iso(TODAY))} className="rounded-xl px-3 py-2 text-sm font-bold text-white" style={{ background: PURPLE }}>Semasa</button>
+          </>}
+        </div>} />
+      {M === "custom" && (
+        <div className="mb-4 flex flex-wrap items-end gap-3 rounded-2xl border bg-white p-4" style={{ borderColor: "#EEF0F4" }}>
+          <Field label="Dari"><Input type="date" value={cFrom} onChange={setCFrom} /></Field>
+          <Field label="Hingga"><Input type="date" value={cTo} onChange={setCTo} /></Field>
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatCard theme="purple" Icon={Wallet} label="Jumlah Gaji (disahkan)" value={RM(r2(tot.total))} sub={`${rows.length} host · ${H(tot.hours)} jam`} />
+        <StatCard theme="orange" Icon={CircleDashed} label="Belum Dibayar" value={RM(r2(tot.payable))} sub={`${payableHosts.length} host`} />
+        <StatCard theme="green" Icon={CheckCircle2} label="Sudah Dibayar" value={RM(r2(tot.paid))} sub="tempoh ini" />
+        <StatCard theme="pink" Icon={ListChecks} label="Menunggu Pengesahan" value={`${tot.pending}`} sub="slot belum disahkan" />
+      </div>
+
+      <Panel className="mt-6" title={`Host — ${rangeLabel(per.start, per.end)}`}
+        action={<div className="flex flex-wrap gap-2">
+          <button onClick={exportCSV} className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold" style={{ borderColor: "#EEF0F4", color: PURPLE }}><Download size={14} /> Export Excel (CSV)</button>
+          <button disabled={busy} onClick={payAll} className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-white" style={{ background: busy ? "#CBD5E1" : "#16A34A" }}><CheckCircle2 size={14} /> Tanda Semua Dibayar</button>
+        </div>}>
+        {rows.length === 0 ? <p className="py-8 text-center text-sm" style={{ color: SUB }}>Belum ada host dalam team. <button onClick={() => setPage("team-ahli")} className="font-bold" style={{ color: PURPLE }}>Jemput host →</button></p> : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="text-left" style={{ color: SUB }}><th className="pb-3 font-semibold">Host</th><th className="pb-3 font-semibold">Slot</th><th className="pb-3 text-right font-semibold">Jam</th><th className="pb-3 text-right font-semibold">Sales Sah</th><th className="pb-3 text-right font-semibold">Pend. Jam</th><th className="pb-3 text-right font-semibold">Komisen</th><th className="pb-3 text-right font-semibold">Pelarasan</th><th className="pb-3 text-right font-semibold">Jumlah</th><th className="pb-3 text-right font-semibold">Baki</th><th className="pb-3"></th></tr></thead>
+              <tbody>
+                {rows.map(({ m, c }) => (
+                  <tr key={m.uid} className="cursor-pointer border-t hover:bg-violet-50" style={{ borderColor: "#F1F0F6" }} onClick={() => setOpenUid(m.uid)}>
+                    <td className="py-3"><div className="flex items-center gap-2.5"><div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white" style={{ background: "linear-gradient(135deg,#C084FC,#7C3AED)" }}>{(m.name || m.email || "?").slice(0, 2).toUpperCase()}</div><div className="min-w-0"><p className="truncate font-bold">{m.name || m.email}{m.status === "removed" && <span className="ml-1 text-[10px]" style={{ color: "#DC2626" }}>(keluar)</span>}</p><p className="truncate text-xs" style={{ color: SUB }}>{m.email}</p></div></div></td>
+                    <td className="py-3 text-xs"><span className="font-bold" style={{ color: "#15803D" }}>{c.verifiedCount}✓</span>{c.pendingCount > 0 && <span className="ml-1.5 font-bold" style={{ color: "#B45309" }}>{c.pendingCount} menunggu</span>}{c.rejectedCount > 0 && <span className="ml-1.5 font-bold" style={{ color: "#DC2626" }}>{c.rejectedCount}✗</span>}</td>
+                    <td className="py-3 text-right">{H(c.hours)}</td>
+                    <td className="py-3 text-right">{RM(c.salesVerified)}</td>
+                    <td className="py-3 text-right">{RM(c.hourly)}</td>
+                    <td className="py-3 text-right">{RM(c.commission)}</td>
+                    <td className="py-3 text-right" style={{ color: c.adjTotal < 0 ? "#DC2626" : c.adjTotal > 0 ? "#15803D" : SUB }}>{c.adjTotal ? (c.adjTotal > 0 ? "+" : "") + RM(c.adjTotal) : "—"}</td>
+                    <td className="py-3 text-right font-extrabold" style={{ color: PURPLE }}>{RM(c.total)}</td>
+                    <td className="py-3 text-right font-bold" style={{ color: c.payable > 0.001 ? "#DC2626" : "#15803D" }}>{c.payable > 0.001 || c.payable < -0.001 ? RM(c.payable) : "Selesai"}</td>
+                    <td className="py-3 text-right"><button onClick={(e) => { e.stopPropagation(); setOpenUid(m.uid); }} className="rounded-lg border px-3 py-1.5 text-xs font-bold" style={{ borderColor: "#EEF0F4", color: PURPLE }}>Butiran</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="mt-3 text-xs" style={{ color: SUB }}>Jumlah = slot DISAHKAN (pendapatan jam + komisen sah) + pelarasan. Slot menunggu pengesahan tidak dikira dalam gaji. Klik host untuk sahkan slot, tambah pelarasan & tanda dibayar.</p>
+      </Panel>
+
+      {openUid && <TeamHostModal ctx={ctx} hostUid={openUid} per={per} onClose={() => setOpenUid(null)} />}
+    </>
+  );
+}
+
+function TeamHostModal({ ctx, hostUid, per, onClose }) {
+  const { company, verifySessions, addAdjustment, deleteAdjustment, recordPayout, deletePayout, flash } = ctx;
+  const p = (company && company.profile) || {};
+  const m = ((company && company.members) || {})[hostUid] || {};
+  const c = teamCalc(company, hostUid, per.start, per.end);
+  const [draft, setDraft] = useState({});
+  const todayStr = iso(TODAY);
+  const [adj, setAdj] = useState({ date: per.end < todayStr ? per.end : (per.start > todayStr ? per.start : todayStr), amount: "", note: "" });
+  const [payRef, setPayRef] = useState("");
+  const [busy, setBusy] = useState(false);
+  const waNum = m.phone ? String(m.phone).replace(/[^0-9]/g, "").replace(/^0/, "60") : "";
+
+  const getD = (r) => draft[r.id] || { sales: String(r.repSales), commission: String(r.repComm), note: "" };
+  function setSales(r, v) { const d = getD(r); const auto = computeCommission(p, v, r.hours); setDraft({ ...draft, [r.id]: { ...d, sales: v, commission: auto != null ? String(r2(auto)) : d.commission } }); }
+  function setField(r, k, v) { setDraft({ ...draft, [r.id]: { ...getD(r), [k]: v } }); }
+  const vRec = (r, status) => { const d = getD(r); return { status, sales: Number(d.sales || 0), commission: r2(d.commission), note: d.note || "", hostSales: r.repSales, hostHours: r.hours }; };
+  function act(r, status) { verifySessions(hostUid, { [r.id]: status ? vRec(r, status) : null }); const nd = { ...draft }; delete nd[r.id]; setDraft(nd); }
+  function verifyAllPending() {
+    const pend = c.rows.filter((r) => r.vstatus === "pending"); if (!pend.length) return;
+    const map = {}; pend.forEach((r) => { map[r.id] = vRec(r, "verified"); }); verifySessions(hostUid, map); setDraft({}); flash(`${pend.length} slot disahkan.`);
+  }
+  async function pay() {
+    if (c.payS.length + c.payA.length === 0) { flash("Tiada item untuk dibayar."); return; }
+    if (!confirm(`Tanda DIBAYAR ${RM(c.payable)} kepada ${m.name || m.email}?`)) return;
+    setBusy(true); try { await recordPayout(hostUid, buildPayout(c, per, payRef)); setPayRef(""); flash("Bayaran direkodkan."); } catch (e) { console.error(e); flash("Gagal rekod bayaran."); } setBusy(false);
+  }
+  const inp = "w-24 rounded-lg border px-2 py-1 text-right text-xs font-semibold outline-none";
+
+  return (
+    <Modal onClose={onClose} xl>
+      <div className="mb-4 flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white" style={{ background: "linear-gradient(135deg,#C084FC,#7C3AED)" }}>{(m.name || m.email || "?").slice(0, 2).toUpperCase()}</div>
+          <div className="min-w-0"><p className="truncate text-base font-bold">{m.name || m.email}</p><p className="truncate text-xs" style={{ color: SUB }}>{m.email}{m.phone ? ` · ${m.phone}` : ""} · {rangeLabel(per.start, per.end)}</p></div>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">{waNum && <a href={`https://wa.me/${waNum}`} target="_blank" rel="noreferrer" className="rounded-lg px-3 py-1.5 text-xs font-bold text-white" style={{ background: "#16A34A" }}>WhatsApp</a>}<button onClick={onClose} className="rounded-lg p-1.5" style={{ color: SUB }}><X size={18} /></button></div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Metric label="Jumlah Gaji" value={RM(c.total)} />
+        <Metric label="Sudah Dibayar" value={RM(c.paidAmount)} />
+        <Metric label="Baki" value={RM(c.payable)} />
+        <Metric label="Menunggu Sah" value={`${c.pendingCount} slot`} />
+      </div>
+
+      <div className="mt-5 flex items-center justify-between">
+        <p className="text-sm font-bold">Slot Selesai ({c.rows.length}){c.planned ? <span className="ml-1 text-xs font-normal" style={{ color: SUB }}>· {c.planned} belum live</span> : null}</p>
+        {c.pendingCount > 0 && <button onClick={verifyAllPending} className="rounded-lg px-3 py-1.5 text-xs font-bold text-white" style={{ background: "#16A34A" }}>Sahkan semua menunggu ({c.pendingCount})</button>}
+      </div>
+      <div className="mt-2 overflow-x-auto rounded-xl border" style={{ borderColor: "#F1F0F6" }}>
+        <table className="w-full text-xs">
+          <thead><tr style={{ background: "#FAFAFE", color: SUB }}><th className="px-2.5 py-2 text-left font-semibold">Tarikh / Masa</th><th className="px-2.5 py-2 text-right font-semibold">Jam × Rate</th><th className="px-2.5 py-2 text-right font-semibold">Sales Dilapor</th><th className="px-2.5 py-2 text-right font-semibold">Sales Sah</th><th className="px-2.5 py-2 text-right font-semibold">Komisen</th><th className="px-2.5 py-2 text-right font-semibold">Jumlah</th><th className="px-2.5 py-2 text-left font-semibold">Status</th></tr></thead>
+          <tbody>
+            {c.rows.length === 0 && <tr><td colSpan={7} className="py-6 text-center" style={{ color: SUB }}>Tiada slot Selesai dalam tempoh ini.</td></tr>}
+            {c.rows.map((r) => {
+              const d = getD(r); const editable = r.vstatus === "pending" && !r.paid;
+              const preview = editable ? r2(r.hourly + Number(d.commission || 0)) : r.total;
+              return (
+                <tr key={r.id} className="border-t align-top" style={{ borderColor: "#F1F0F6", background: r.paid ? "#F8FAFC" : "#fff" }}>
+                  <td className="px-2.5 py-2"><p className="font-semibold">{fmtDateShort(r.date)}</p><p style={{ color: SUB }}>{fmtTimeShort(r.start)}–{fmtTimeShort(r.end)}</p>{r.note && <p className="max-w-[160px] truncate" style={{ color: SUB }} title={r.note}>📝 {r.note}</p>}</td>
+                  <td className="px-2.5 py-2 text-right">{H(r.hours)} × {RM(r.rate)}<br /><b>{RM(r.hourly)}</b></td>
+                  <td className="px-2.5 py-2 text-right">{RM(r.repSales)}<br /><span style={{ color: SUB }}>kom. {RM(r.repComm)}</span></td>
+                  <td className="px-2.5 py-2 text-right">{editable ? <input type="number" value={d.sales} onChange={(e) => setSales(r, e.target.value)} className={inp} style={{ borderColor: Number(d.sales) !== r.repSales ? "#F59E0B" : "#E4E0F5" }} /> : (r.vstatus === "verified" ? <b style={{ color: r.sales !== r.repSales ? "#B45309" : INK }}>{RM(r.sales)}</b> : "—")}</td>
+                  <td className="px-2.5 py-2 text-right">{editable ? <input type="number" value={d.commission} onChange={(e) => setField(r, "commission", e.target.value)} className={inp} style={{ borderColor: "#E4E0F5" }} /> : RM(r.comm)}</td>
+                  <td className="px-2.5 py-2 text-right font-extrabold" style={{ color: r.vstatus === "rejected" ? "#DC2626" : PURPLE }}>{RM(preview)}</td>
+                  <td className="px-2.5 py-2">
+                    <div className="flex flex-col items-start gap-1">
+                      {r.paid ? <Pill tone="blue"><CheckCircle2 size={11} /> Dibayar</Pill> : <Pill tone={VSTAT[r.vstatus][0]}>{VSTAT[r.vstatus][1]}</Pill>}
+                      {r.changed && <span className="text-[10px] font-bold" style={{ color: "#DC2626" }}>Host ubah selepas sah!</span>}
+                      {r.vnote && !editable && <span className="max-w-[140px] text-[10px]" style={{ color: SUB }}>{r.vnote}</span>}
+                      {editable && <>
+                        <input value={d.note} onChange={(e) => setField(r, "note", e.target.value)} placeholder="Nota (pilihan)" className="w-28 rounded-lg border px-2 py-1 text-[11px] outline-none" style={{ borderColor: "#EEF0F4" }} />
+                        <div className="flex gap-1"><button onClick={() => act(r, "verified")} className="rounded-md px-2 py-1 text-[11px] font-bold text-white" style={{ background: "#16A34A" }}>Sahkan</button><button onClick={() => act(r, "rejected")} className="rounded-md border px-2 py-1 text-[11px] font-bold" style={{ borderColor: "#FECACA", color: "#DC2626" }}>Tolak</button></div>
+                      </>}
+                      {!editable && !r.paid && <button onClick={() => act(r, null)} className="text-[11px] font-bold" style={{ color: PURPLE }}>Batal / ubah</button>}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-1.5 text-[11px]" style={{ color: SUB }}>Ubah "Sales Sah" jika jualan sebenar berbeza — komisen dikira semula ikut struktur syarikat ({commissionRuleLabel(p.commission)}). Slot yang disahkan dikunci di sisi host.</p>
+
+      <div className="mt-5 rounded-xl border p-3" style={{ borderColor: "#EEF0F4" }}>
+        <p className="mb-2 text-sm font-bold">Pelarasan (bonus / potongan)</p>
+        {c.adjs.length > 0 && (
+          <div className="mb-3 flex flex-col gap-1.5">
+            {c.adjs.map((a) => (
+              <div key={a.id} className="flex items-center justify-between gap-2 rounded-lg border p-2 text-xs" style={{ borderColor: "#F1F0F6" }}>
+                <span>{fmtDateShort(a.date)} · <b style={{ color: a.amount < 0 ? "#DC2626" : "#15803D" }}>{a.amount > 0 ? "+" : ""}{RM(a.amount)}</b>{a.note ? ` · ${a.note}` : ""}</span>
+                {a.paid ? <Pill tone="blue">Dibayar</Pill> : <button onClick={() => deleteAdjustment(hostUid, a.id)} className="rounded border p-1" style={{ borderColor: "#FECACA" }}><Trash2 size={12} style={{ color: "#DC2626" }} /></button>}
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="flex flex-wrap items-end gap-2">
+          <Field label="Tarikh"><Input type="date" value={adj.date} onChange={(v) => setAdj({ ...adj, date: v })} /></Field>
+          <Field label="Amaun RM (− = potongan)"><Input type="number" value={adj.amount} onChange={(v) => setAdj({ ...adj, amount: v })} placeholder="cth: 50 / -20" /></Field>
+          <div className="min-w-[160px] flex-1"><Field label="Sebab"><Input value={adj.note} onChange={(v) => setAdj({ ...adj, note: v })} placeholder="cth: Bonus target / Lewat" /></Field></div>
+          <button onClick={() => { if (!adj.amount || !Number(adj.amount)) { flash("Isi amaun pelarasan."); return; } addAdjustment(hostUid, adj); setAdj({ ...adj, amount: "", note: "" }); }} className="rounded-xl px-4 py-2.5 text-sm font-bold text-white" style={{ background: PURPLE }}>Tambah</button>
+        </div>
+        {(adj.date < per.start || adj.date > per.end) && <p className="mt-1 text-[11px]" style={{ color: "#B45309" }}>Tarikh di luar tempoh dipaparkan — pelarasan akan masuk ke tempoh tarikh tersebut.</p>}
+      </div>
+
+      <div className="mt-4 rounded-xl border p-3" style={{ borderColor: "#BBF7D0", background: "#F0FDF4" }}>
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="flex-1"><p className="text-xs" style={{ color: SUB }}>Perlu dibayar ({c.payS.length} slot disahkan + {c.payA.length} pelarasan)</p><p className="text-2xl font-extrabold" style={{ color: "#15803D" }}>{RM(c.payable)}</p>{c.pendingCount > 0 && <p className="text-[11px] font-semibold" style={{ color: "#B45309" }}>{c.pendingCount} slot masih menunggu pengesahan — tidak termasuk.</p>}</div>
+          <div><p className="mb-1 text-xs font-bold" style={{ color: SUB }}>Ref bayaran</p><input value={payRef} onChange={(e) => setPayRef(e.target.value)} placeholder="cth: DuitNow 12/12" className="w-40 rounded-xl border px-3 py-2.5 text-sm outline-none" style={{ borderColor: "#86EFAC" }} /></div>
+          <button disabled={busy || c.payS.length + c.payA.length === 0} onClick={pay} className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold text-white disabled:opacity-40" style={{ background: "#16A34A" }}><CheckCircle2 size={15} /> Tanda Dibayar</button>
+        </div>
+      </div>
+
+      {c.payouts.length > 0 && (
+        <div className="mt-4">
+          <p className="mb-2 text-xs font-bold" style={{ color: SUB }}>Sejarah Bayaran</p>
+          <div className="flex flex-col gap-1.5">
+            {c.payouts.slice(0, 12).map((x) => (
+              <div key={x.id} className="flex items-center justify-between gap-2 rounded-lg border p-2 text-xs" style={{ borderColor: "#F1F0F6" }}>
+                <span><b>{RM(x.total || 0)}</b> · {x.start ? rangeLabel(x.start, x.end) : ""} · dibayar {x.paidAt ? fmtDate(x.paidAt) : ""}{x.ref ? ` · ${x.ref}` : ""} <span style={{ color: SUB }}>({x.sessions || 0} slot{x.adjustment ? `, pelarasan ${RM(x.adjustment)}` : ""})</span></span>
+                <button onClick={() => { if (confirm("Batalkan rekod bayaran ini? Slot & pelarasan berkaitan akan kembali 'belum dibayar'.")) deletePayout(hostUid, x.id); }} className="shrink-0 rounded border px-2 py-1 text-[11px] font-bold" style={{ borderColor: "#FECACA", color: "#DC2626" }}>Batal</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+/* ============================================================ 11. BRAND — AHLI TEAM */
+function TeamMembersPage({ ctx }) {
+  const { company, setMemberStatus, deleteMember, setPage, flash } = ctx;
+  const p = company && company.profile;
+  if (company === null) return <><PageHead title="Ahli Team" /><Panel><p className="py-8 text-center text-sm" style={{ color: SUB }}>Memuatkan…</p></Panel></>;
+  if (!p) return <><PageHead title="Ahli Team" /><Panel><div className="py-8 text-center text-sm" style={{ color: SUB }}>Sediakan profil & kod syarikat dahulu. <button onClick={() => setPage("team-tetapan")} className="font-bold" style={{ color: PURPLE }}>Tetapan Syarikat →</button></div></Panel></>;
+  const mem = Object.entries(company.members || {}).map(([uid, m]) => ({ uid, ...m })).sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+  const groups = [["pending", "Menunggu Kelulusan", "amber"], ["active", "Aktif", "green"], ["removed", "Telah Dikeluarkan", "red"]];
+  const msg = `Hi! Sila sambung akaun HostIncome anda ke team ${p.name}: buka halaman Brand → daftar/edit brand "${p.name}" → isi Kod Syarikat: ${p.code}`;
+  const copy = (t) => { try { navigator.clipboard.writeText(t); flash("Disalin."); } catch (e) {} };
+  return (
+    <>
+      <PageHead title="Ahli Team" subtitle="Luluskan host yang sertai guna kod syarikat anda." />
+      <div className="rounded-2xl p-5 text-white" style={{ background: "linear-gradient(135deg,#7C3AED,#6D28D9)", boxShadow: "0 12px 30px rgba(109,40,217,0.28)" }}>
+        <p className="text-xs font-bold uppercase tracking-wider opacity-90">Kod Syarikat</p>
+        <div className="mt-1 flex flex-wrap items-center gap-3"><p className="text-3xl font-extrabold tracking-widest">{p.code}</p>
+          <button onClick={() => copy(p.code)} className="rounded-xl px-3 py-2 text-xs font-bold" style={{ background: "#fff", color: PURPLE }}>Salin Kod</button>
+          <button onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank")} className="rounded-xl px-3 py-2 text-xs font-bold" style={{ background: "rgba(255,255,255,0.2)" }}>Hantar ke host (WhatsApp)</button></div>
+        <p className="mt-2 text-xs opacity-90">Host isi kod ini pada brand "{p.name}" di halaman Brand dalam akaun HostIncome mereka. Selepas diluluskan, rate & komisen mereka ikut tetapan syarikat dan slot mereka masuk ke laporan anda.</p>
+      </div>
+      {groups.map(([st, title, tone]) => {
+        const list = mem.filter((m) => (m.status || "pending") === st); if (st === "removed" && !list.length) return null;
+        return (
+          <Panel key={st} className="mt-6" title={`${title} (${list.length})`}>
+            {list.length === 0 ? <p className="py-4 text-center text-sm" style={{ color: SUB }}>Tiada.</p> : (
+              <div className="flex flex-col gap-2">
+                {list.map((m) => (
+                  <div key={m.uid} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3" style={{ borderColor: "#F1F0F6" }}>
+                    <div className="flex min-w-0 items-center gap-2.5"><div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white" style={{ background: "linear-gradient(135deg,#C084FC,#7C3AED)" }}>{(m.name || m.email || "?").slice(0, 2).toUpperCase()}</div><div className="min-w-0"><p className="truncate text-sm font-bold">{m.name || "-"} <Pill tone={tone}>{title.split(" ")[0]}</Pill></p><p className="truncate text-xs" style={{ color: SUB }}>{m.email}{m.phone ? ` · ${m.phone}` : ""} · sertai {m.joinedAt || "-"}</p></div></div>
+                    <div className="flex gap-1.5">
+                      {st === "pending" && <><button onClick={() => setMemberStatus(m.uid, "active")} className="rounded-lg px-3 py-1.5 text-xs font-bold text-white" style={{ background: "#16A34A" }}>Luluskan</button><button onClick={() => { if (confirm("Tolak permintaan ini?")) deleteMember(m.uid); }} className="rounded-lg border px-3 py-1.5 text-xs font-bold" style={{ borderColor: "#FECACA", color: "#DC2626" }}>Tolak</button></>}
+                      {st === "active" && <button onClick={() => { if (confirm("Keluarkan host ini dari team? Rekod lama kekal untuk laporan.")) setMemberStatus(m.uid, "removed"); }} className="rounded-lg border px-3 py-1.5 text-xs font-bold" style={{ borderColor: "#FECACA", color: "#DC2626" }}>Keluarkan</button>}
+                      {st === "removed" && <button onClick={() => setMemberStatus(m.uid, "active")} className="rounded-lg border px-3 py-1.5 text-xs font-bold" style={{ borderColor: "#BBF7D0", color: "#15803D" }}>Aktifkan semula</button>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Panel>
+        );
+      })}
+    </>
+  );
+}
+
+/* ============================================================ 12. BRAND — TETAPAN SYARIKAT */
+function CompanySettingsPage({ ctx }) {
+  const { company, profile, saveCompanyProfile } = ctx;
+  const p = company && company.profile;
+  const [f, setF] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (company === null || f) return;
+    const genCode = ((profile && profile.name) || "TEAM").replace(/[^A-Za-z]/g, "").slice(0, 5).toUpperCase() + Math.floor(1000 + Math.random() * 9000);
+    setF(p ? { ...p, code: p.code || genCode, rates: (p.rates || []).map((r) => ({ ...r })), commission: p.commission ? { ...p.commission, tiers: p.commission.tiers ? p.commission.tiers.map((t) => ({ ...t })) : undefined } : { type: "manual" } }
+      : { name: (profile && profile.name) || "", code: genCode, phone: (profile && profile.phone) || "", address: "", logo: "", payCycle: "weekly", weekStart: 1, payAnchor: "", rates: [{ from: iso(TODAY), rate: 25 }], commission: { type: "manual" } });
+  }, [company]);
+  if (!f) return <><PageHead title="Tetapan Syarikat" /><Panel><p className="py-8 text-center text-sm" style={{ color: SUB }}>Memuatkan…</p></Panel></>;
+  async function save() {
+    if (!f.name.trim()) { ctx.flash("Isi nama syarikat."); return; }
+    setBusy(true);
+    await saveCompanyProfile({ name: f.name.trim(), phone: (f.phone || "").trim(), address: (f.address || "").trim(), logo: f.logo || "", payCycle: f.payCycle || "weekly", weekStart: Number(f.weekStart ?? 1), payAnchor: f.payAnchor || "", ...normalizeRatesComm(f) }, f.code);
+    setBusy(false);
+  }
+  return (
+    <>
+      <PageHead title="Tetapan Syarikat" subtitle="Profil, kod team, kitaran gaji, rate & struktur komisen untuk semua host." />
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.3fr_1fr]">
+        <Panel title="Profil & Kitaran Gaji">
+          <div className="flex flex-col gap-4">
+            <Field label="Logo"><ImageUpload value={f.logo} onChange={(v) => setF({ ...f, logo: v })} label="Muat Naik Logo" fallback={f.name ? f.name[0] : "?"} bg={PURPLE} /></Field>
+            <Field label="Nama Syarikat / Brand"><Input value={f.name} onChange={(v) => setF({ ...f, name: v })} placeholder="cth: Glow Skincare Sdn Bhd" /></Field>
+            <Field label="Kod Syarikat (dikongsi kepada host)"><Input value={f.code} onChange={(v) => setF({ ...f, code: v.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20) })} /></Field>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="No. Telefon"><Input value={f.phone} onChange={(v) => setF({ ...f, phone: v })} /></Field>
+              <Field label="Alamat"><Input value={f.address} onChange={(v) => setF({ ...f, address: v })} /></Field>
+            </div>
+            <div className="rounded-xl border p-3" style={{ borderColor: "#E4E0F5", background: LAV }}>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field label="Kekerapan Gaji"><Select value={f.payCycle} onChange={(v) => setF({ ...f, payCycle: v })}>{PAY_CYCLES.map(([id, t]) => <option key={id} value={id}>{t}</option>)}</Select></Field>
+                {f.payCycle !== "monthly" && <Field label="Hari Mula Kitaran"><Select value={f.weekStart} onChange={(v) => setF({ ...f, weekStart: Number(v) })}>{[1, 2, 3, 4, 5, 6, 0].map((d) => <option key={d} value={d}>{DAYS_MS[d]}</option>)}</Select></Field>}
+                {f.payCycle === "biweekly" && <div className="sm:col-span-2"><Field label="Tarikh mula satu kitaran (rujukan)"><Input type="date" value={f.payAnchor} onChange={(v) => setF({ ...f, payAnchor: v })} /></Field></div>}
+              </div>
+              <p className="mt-2 text-[11px]" style={{ color: SUB }}>{f.payCycle === "monthly" ? "Gaji dikira 1hb hingga akhir bulan." : f.payCycle === "biweekly" ? `Setiap 14 hari bermula ${DAYS_MS[f.weekStart]}, selari dengan tarikh rujukan.` : `Setiap minggu, ${DAYS_MS[f.weekStart]} hingga ${DAYS_MS[(Number(f.weekStart) + 6) % 7]}.`}</p>
+            </div>
+          </div>
+        </Panel>
+        <Panel title="Rate & Komisen (untuk semua host)" className="self-start">
+          <div className="flex flex-col gap-4">
+            <RateCommissionFields form={f} setForm={setF} />
+            <p className="text-[11px]" style={{ color: SUB }}>Tetapan ini menggantikan rate/komisen yang host isi sendiri bagi brand ini. Slot yang sudah DISAHKAN kekal dengan angka yang disahkan.</p>
+            <button disabled={busy} onClick={save} className="inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold text-white" style={{ background: busy ? "#CBD5E1" : "linear-gradient(135deg,#7C3AED,#6D28D9)", boxShadow: "0 8px 18px rgba(109,40,217,0.28)" }}><CheckCircle2 size={16} /> {busy ? "Menyimpan…" : p ? "Simpan Tetapan" : "Cipta Profil Syarikat"}</button>
+          </div>
+        </Panel>
+      </div>
+    </>
+  );
+}
+
+/* ============================================================ 13. HOST — BAYARAN DARI SYARIKAT (Team) */
+function HostTeamPayments({ ctx }) {
+  const { team, brands, sessions } = ctx;
+  const cids = Object.keys(team || {}); if (cids.length === 0) return null;
+  return (
+    <Panel className="mt-6" title="Team — Pengesahan & Bayaran dari Syarikat">
+      <div className="flex flex-col gap-4">
+        {cids.map((cid) => {
+          const t = team[cid] || {}; const b = brands.find((x) => x.companyId === cid) || {};
+          const name = (t.profile && t.profile.name) || b.companyName || b.companyCode || "Syarikat";
+          const st = t.member ? t.member.status : (t.memberLoaded ? "removed" : "loading");
+          const mine = sessions.filter((s) => s.companyId === cid && isDone(s));
+          const cnt = (k) => mine.filter((s) => s.teamStatus === k).length;
+          const payouts = Object.entries(t.payouts || {}).map(([id, v]) => ({ id, ...v })).sort((a, z) => (z.at || "").localeCompare(a.at || ""));
+          const adjs = Object.entries(t.adjustments || {}).map(([id, v]) => ({ id, ...v })).sort((a, z) => (z.date || "").localeCompare(a.date || ""));
+          return (
+            <div key={cid} className="rounded-xl border p-4" style={{ borderColor: "#EEF0F4" }}>
+              <div className="flex flex-wrap items-center justify-between gap-2"><p className="flex items-center gap-2 text-sm font-bold"><Users size={15} style={{ color: PURPLE }} />{name}</p>
+                <Pill tone={st === "active" ? "green" : st === "pending" || st === "loading" ? "amber" : "red"}>{st === "active" ? "Ahli aktif" : st === "pending" || st === "loading" ? "Menunggu kelulusan" : "Tidak aktif"}</Pill></div>
+              {st === "active" && <>
+                <div className="mt-3 flex flex-wrap gap-2 text-xs"><Pill tone="green">{cnt("verified")} disahkan</Pill><Pill tone="amber">{cnt("pending")} menunggu</Pill>{cnt("rejected") > 0 && <Pill tone="red">{cnt("rejected")} ditolak</Pill>}<Pill tone="blue">{mine.filter((s) => s.teamPaid).length} dibayar</Pill></div>
+                {mine.filter((s) => s.teamStatus === "rejected").slice(0, 5).map((s) => <p key={s.id} className="mt-1.5 text-[11px]" style={{ color: "#DC2626" }}>Ditolak: {fmtDateShort(s.date)} {fmtTimeShort(s.start)}–{fmtTimeShort(s.end)}{s.teamNote ? ` — ${s.teamNote}` : ""}</p>)}
+                <p className="mb-1.5 mt-3 text-xs font-bold" style={{ color: SUB }}>Bayaran diterima</p>
+                {payouts.length === 0 ? <p className="text-xs" style={{ color: SUB }}>Belum ada rekod bayaran.</p> : payouts.slice(0, 10).map((x) => (
+                  <div key={x.id} className="mb-1 flex items-center justify-between rounded-lg border p-2 text-xs" style={{ borderColor: "#F1F0F6" }}><span>{x.start ? rangeLabel(x.start, x.end) : ""} · {x.sessions || 0} slot{x.adjustment ? ` · pelarasan ${RM(x.adjustment)}` : ""}{x.ref ? ` · ${x.ref}` : ""}</span><span className="font-extrabold" style={{ color: "#15803D" }}>{RM(x.total || 0)}</span></div>
+                ))}
+                {adjs.length > 0 && <>
+                  <p className="mb-1.5 mt-3 text-xs font-bold" style={{ color: SUB }}>Pelarasan oleh syarikat</p>
+                  {adjs.slice(0, 10).map((a) => <p key={a.id} className="text-xs">{fmtDateShort(a.date)} · <b style={{ color: Number(a.amount) < 0 ? "#DC2626" : "#15803D" }}>{Number(a.amount) > 0 ? "+" : ""}{RM(a.amount || 0)}</b>{a.note ? ` · ${a.note}` : ""}</p>)}
+                </>}
+              </>}
+            </div>
+          );
+        })}
+      </div>
+    </Panel>
   );
 }
