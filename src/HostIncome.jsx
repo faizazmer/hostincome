@@ -1305,6 +1305,7 @@ export default function HostIncome() {
       sub(`verify/${uid}`, "verify");
       sub(`adjustments/${uid}`, "adjustments");
       sub(`payouts/${uid}`, "payouts");
+      sub(`hostTerms/${uid}`, "terms");
     });
     return () => offs.forEach((o) => o && o());
   }, [authUser, cloud, linkedCids, isBrand]);
@@ -1329,8 +1330,8 @@ export default function HostIncome() {
     const t = team[b.companyId];
     const st = !t || !t.memberLoaded ? "loading" : (t.member ? t.member.status : "removed");
     if (st !== "active" || !t.profile) return { ...b, teamStatus: st };
-    const p = t.profile;
-    return { ...b, rates: p.rates || b.rates, rate: rateForDate(p, iso(TODAY)), commission: p.commission || { type: "manual" }, weekStart: p.weekStart ?? b.weekStart, controlled: true, teamStatus: "active", companyName: p.name };
+    const p = t.profile; const T = resolveHostTerms(p, t.terms);
+    return { ...b, rates: T.rates, rate: rateForDate({ rates: T.rates }, iso(TODAY)), commission: T.commissionFor(iso(TODAY)), commissionFor: T.commissionFor, probationUntil: T.probationUntil, termsCustom: T.custom, weekStart: p.weekStart ?? b.weekStart, controlled: true, teamStatus: "active", companyName: p.name };
   }), [brands, team]);
 
   // --- Slot berkesan: rate syarikat + angka yang DISAHKAN brand; status pengesahan & bayaran
@@ -1342,7 +1343,8 @@ export default function HostIncome() {
       const b = bMap[s.brandId]; if (!b || !b.controlled) return s;
       const t = team[b.companyId] || {}; const v = (t.verify || {})[s.id];
       const rate = rateForDate(b, s.date);
-      let sales = s.sales, commission = s.commission;
+      const auto = computeCommission({ commission: b.commissionFor(s.date) }, s.sales, s.hours);
+      let sales = s.sales, commission = auto != null ? r2(auto) : s.commission;
       if (v && v.status === "verified") { sales = Number(v.sales || 0); commission = Number(v.commission || 0); }
       const income = v && v.status === "rejected" ? 0 : s.hours * rate + Number(commission || 0);
       return { ...s, rate, sales, commission, income, teamStatus: v ? v.status : "pending", teamNote: v ? v.note || "" : "", teamPaid: !!(paidByCid[b.companyId] && paidByCid[b.companyId].has(s.id)), companyId: b.companyId };
@@ -1415,6 +1417,7 @@ export default function HostIncome() {
   function addAdjustment(hostUid, a) { const id = "a" + Date.now(); fb.current.set(myCo(`adjustments/${hostUid}/${id}`), { date: a.date, amount: Number(a.amount || 0), note: a.note || "", at: iso(new Date()) }); flash("Pelarasan ditambah."); }
   function deleteAdjustment(hostUid, id) { fb.current.remove(myCo(`adjustments/${hostUid}/${id}`)); flash("Pelarasan dipadam."); }
   function recordPayout(hostUid, payout) { const id = "p" + Date.now() + Math.floor(Math.random() * 1000); return fb.current.set(myCo(`payouts/${hostUid}/${id}`), { ...payout, paidAt: iso(TODAY), at: new Date().toISOString() }); }
+  function setHostTerms(hostUid, terms) { fb.current.set(myCo(`hostTerms/${hostUid}`), terms ? { ...terms, updatedAt: iso(new Date()) } : null); flash(terms ? "Terma gaji host disimpan." : "Host kembali ke terma standard."); }
   function deletePayout(hostUid, id) { fb.current.remove(myCo(`payouts/${hostUid}/${id}`)); flash("Rekod bayaran dibatalkan."); }
 
   function upsertSession(s) {
@@ -1524,7 +1527,7 @@ export default function HostIncome() {
     ...(isAdmin ? [{ id: "affiliate-admin", label: "Affiliate", Icon: Share2 }] : []),
     ...(isAdmin ? [{ id: "admin", label: "Admin", Icon: ShieldCheck }] : []),
   ];
-  const ctx = { brands: effBrands, sessions: effSessions, claims, data, isBrand, company, team, saveBrandTeam, saveCompanyProfile, setMemberStatus, deleteMember, verifySessions, addAdjustment, deleteAdjustment, recordPayout, deletePayout, settings, setSettings, saveSettings, cloud, upsertSession, deleteSession, addBrand, updateBrand, deleteBrand, createClaim, markClaimPaid, reopenClaim, setClaimAdjustment, setPage, flash, isAdmin, authUser, profile, users, markTutorialSeen, demo, exitDemo, login, register, logout, setUserRole, setUserStatus, setUserBilling, setUserBillingMulti, setUserAffiliate, setUserSubPrice, setUserMonthPrice, deleteUserRecord, resendVerification, reloadUser, payProof, submitPayProof, fetchPayProofs, fetchUserSettings, approvePayment, rejectPayment, setUserReferredBy, setUserReopenPerm, recordAffiliatePayout, deleteAffiliatePayout };
+  const ctx = { brands: effBrands, sessions: effSessions, claims, data, isBrand, company, team, saveBrandTeam, saveCompanyProfile, setMemberStatus, deleteMember, verifySessions, addAdjustment, deleteAdjustment, recordPayout, deletePayout, setHostTerms, settings, setSettings, saveSettings, cloud, upsertSession, deleteSession, addBrand, updateBrand, deleteBrand, createClaim, markClaimPaid, reopenClaim, setClaimAdjustment, setPage, flash, isAdmin, authUser, profile, users, markTutorialSeen, demo, exitDemo, login, register, logout, setUserRole, setUserStatus, setUserBilling, setUserBillingMulti, setUserAffiliate, setUserSubPrice, setUserMonthPrice, deleteUserRecord, resendVerification, reloadUser, payProof, submitPayProof, fetchPayProofs, fetchUserSettings, approvePayment, rejectPayment, setUserReferredBy, setUserReopenPerm, recordAffiliatePayout, deleteAffiliatePayout };
 
   if (USE_FB && !demo) {
     if (!authReady) return <FullLoader text="Memuatkan…" />;
@@ -2040,7 +2043,8 @@ function SlotModal({ init, brands, settings, onClose, onSave, onDelete, onDuplic
   const brand = brands.find((b) => b.id === f.brandId) || brands[0];
   const rate = rateForDate(brand, f.date);
   const hours = useMemo(() => durHours(f.start, f.end), [f.start, f.end]);
-  const autoComm = computeCommission(brand, f.sales, hours);
+  const commBrand = brand && brand.commissionFor ? { commission: brand.commissionFor(f.date) } : brand;
+  const autoComm = computeCommission(commBrand, f.sales, hours);
   const commissionVal = autoComm != null ? autoComm : Number(f.commission || 0);
   const hourly = hours * rate, total = hourly + commissionVal;
 
@@ -2071,7 +2075,7 @@ function SlotModal({ init, brands, settings, onClose, onSave, onDelete, onDuplic
         <Field label="Masa Tamat"><Input type="time" value={f.end} onChange={(v) => setF({ ...f, end: v })} /></Field>
         <Field label="Jumlah Sales (pilihan)"><Input type="number" placeholder="0.00" value={f.sales} onChange={(v) => setF({ ...f, sales: v })} /></Field>
         {autoComm != null ? (
-          <Field label="Komisen (auto ikut struktur brand)"><div className="flex items-center justify-between rounded-xl border px-3.5 py-2.5" style={{ borderColor: "#E4E0F5", background: LAV }}><span className="text-sm font-extrabold" style={{ color: PURPLE }}>{RM(autoComm)}</span><span className="text-[11px] font-semibold" style={{ color: SUB }}>{brand?.commission?.type === "kpi_hourly" ? `KPI ${RM(kpiTargetFor(brand.commission, hours))} (${H(halfHours(hours))}j)` : commissionRuleLabel(brand.commission)}</span></div></Field>
+          <Field label="Komisen (auto ikut struktur brand)"><div className="flex items-center justify-between rounded-xl border px-3.5 py-2.5" style={{ borderColor: "#E4E0F5", background: LAV }}><span className="text-sm font-extrabold" style={{ color: PURPLE }}>{RM(autoComm)}</span><span className="text-[11px] font-semibold" style={{ color: SUB }}>{commBrand?.commission?.type === "kpi_hourly" ? `KPI ${RM(kpiTargetFor(commBrand.commission, hours))} (${H(halfHours(hours))}j)` : commissionRuleLabel(commBrand.commission)}{brand?.probationUntil && f.date <= brand.probationUntil ? " · percubaan" : ""}</span></div></Field>
         ) : (
           <Field label="Komisen (isi sendiri)"><Input type="number" placeholder="0.00" value={f.commission} onChange={(v) => setF({ ...f, commission: v })} /></Field>
         )}
@@ -2200,7 +2204,7 @@ function normalizeRatesComm(form) {
   if (ct === "tiered") commission.tiers = (comm.tiers || []).map((t) => ({ min: Number(t.min || 0), percent: Number(t.percent || 0) })).sort((a, b) => a.min - b.min);
   return { rates, rate: rateForDate({ rates }, iso(TODAY)), commission };
 }
-function RateCommissionFields({ form, setForm }) {
+function RateCommissionFields({ form, setForm, showRates = true, showComm = true }) {
   const comm = form.commission || { type: "manual" };
   const rates = form.rates || [];
   function setRate(i, key, val) { setForm({ ...form, rates: rates.map((x, idx) => (idx === i ? { ...x, [key]: val } : x)) }); }
@@ -2220,7 +2224,7 @@ function RateCommissionFields({ form, setForm }) {
   function removeTier(i) { setForm({ ...form, commission: { ...comm, tiers: (comm.tiers || []).filter((_, idx) => idx !== i) } }); }
   return (
     <>
-      <Field label="Rate Per Hour (RM) — ikut tarikh">
+      {showRates && <><Field label="Rate Per Hour (RM) — ikut tarikh">
         <div className="flex flex-col gap-2">
           {rates.map((r, i) => (
             <div key={i} className="flex items-center gap-2">
@@ -2233,8 +2237,8 @@ function RateCommissionFields({ form, setForm }) {
           <button onClick={addRate} className="inline-flex items-center gap-1 self-start text-xs font-bold" style={{ color: PURPLE }}><Plus size={13} /> Tambah kenaikan rate</button>
         </div>
       </Field>
-      <p className="-mt-2 text-xs" style={{ color: SUB }}>Slot guna rate mengikut tarikhnya. Cth: RM45 mulai 1 Julai — slot Jun kekal RM40.</p>
-      <div className="rounded-xl border p-3" style={{ borderColor: "#EEF0F4", background: "#FCFBFE" }}>
+      <p className="-mt-2 text-xs" style={{ color: SUB }}>Slot guna rate mengikut tarikhnya. Cth: RM45 mulai 1 Julai — slot Jun kekal RM40.</p></>}
+      {showComm && <div className="rounded-xl border p-3" style={{ borderColor: "#EEF0F4", background: "#FCFBFE" }}>
         <Field label="Struktur Komisen">
           <Select value={comm.type} onChange={setCommType}>
             <option value="manual">Manual — isi sendiri setiap slot</option>
@@ -2271,7 +2275,7 @@ function RateCommissionFields({ form, setForm }) {
             <p className="mt-1 text-[11px]" style={{ color: SUB }}>Komisen = sales × % peringkat tertinggi yang dicapai. Cth ≥RM1000 → 5%, ≥RM2000 → 6%.</p>
           </div>
         )}
-      </div>
+      </div>}
     </>
   );
 }
@@ -2338,6 +2342,8 @@ function BrandPage({ ctx }) {
               <div className="rounded-xl border p-3 text-xs" style={{ borderColor: "#E4E0F5", background: "#FCFBFE", color: "#475569" }}>
                 <p className="flex items-center gap-1.5 text-sm font-bold" style={{ color: PURPLE }}><Lock size={14} /> Rate & komisen dikawal oleh {editing.companyName || "syarikat"}</p>
                 <p className="mt-1">Rate semasa <b>{RM(editing.rate)}/jam</b> · Komisen: <b>{commissionRuleLabel(editing.commission)}</b> · Kitaran gaji bermula <b>{DAYS_MS[editing.weekStart]}</b>.</p>
+                {editing.probationUntil && <p className="mt-1">Tempoh percubaan hingga <b>{fmtDate(editing.probationUntil)}</b> — rate & komisen selepas tarikh itu bertukar automatik.</p>}
+                {editing.termsCustom && <p className="mt-1">Anda ada terma gaji khas yang ditetapkan syarikat.</p>}
               </div>
             ) : (
               <>
@@ -2757,6 +2763,32 @@ function mirrorOf(s) {
   return { date: s.date || "", start: s.start || "", end: s.end || "", hours: Number(s.hours) || 0, sales: Number(s.sales) || 0, commission: Number(s.commission) || 0, status: s.status || "", kpi: !!s.kpi, note: s.note || "", hostBrandId: s.hostBrandId || s.brandId || "" };
 }
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const NO_COMM = { type: "percent", percent: 0 };
+// Terma gaji SEORANG host = standard syarikat, ditindih oleh rate/komisen khas host & tempoh percubaan.
+// terms: { rateMode: "standard"|"custom", rates[], commMode: "standard"|"custom", commission, probation: { until, rate, commMode: "same"|"none"|"custom", commission } }
+function resolveHostTerms(profile, terms) {
+  const p = profile || {}; const t = terms || {};
+  const baseRates = t.rateMode === "custom" && t.rates && t.rates.length ? t.rates : (p.rates && p.rates.length ? p.rates : [{ from: "2000-01-01", rate: p.rate || 0 }]);
+  const baseComm = t.commMode === "custom" && t.commission ? t.commission : (p.commission || { type: "manual" });
+  const pr = t.probation && t.probation.until ? t.probation : null;
+  let rates = baseRates;
+  if (pr && pr.rate !== "" && pr.rate != null) {
+    const after = iso(addDays(parseISO(pr.until), 1));
+    rates = [{ from: "2000-01-01", rate: Number(pr.rate) || 0 }, { from: after, rate: rateForDate({ rates: baseRates }, after) }, ...baseRates.filter((r) => r.from > after)];
+  }
+  const probComm = !pr ? null : pr.commMode === "none" ? NO_COMM : pr.commMode === "custom" && pr.commission ? pr.commission : baseComm;
+  const inProbation = (dateStr) => !!(pr && dateStr <= pr.until);
+  const commissionFor = (dateStr) => (inProbation(dateStr) ? probComm : baseComm);
+  const custom = t.rateMode === "custom" || t.commMode === "custom";
+  return { rates, baseComm, commissionFor, inProbation, probationUntil: pr ? pr.until : null, probationRate: pr ? Number(pr.rate) || 0 : null, custom };
+}
+function termsLabel(T) {
+  const bits = [];
+  if (T.probationUntil && iso(TODAY) <= T.probationUntil) bits.push(`Percubaan hingga ${fmtDateShort(T.probationUntil)} · ${RM(T.probationRate)}/jam`);
+  else if (T.probationUntil) bits.push(`Percubaan tamat ${fmtDateShort(T.probationUntil)}`);
+  if (T.custom) bits.push("Terma khas");
+  return bits.join(" · ");
+}
 const PAY_CYCLES = [["weekly", "Mingguan"], ["biweekly", "2 Minggu"], ["monthly", "Bulanan"]];
 function payPeriod(p, mode, refStr) {
   const ws = Number(p && p.weekStart != null ? p.weekStart : 1);
@@ -2778,6 +2810,7 @@ function shiftRef(mode, refStr, dir) {
 // Kiraan gaji seorang host dalam satu tempoh — semua angka dari sisi syarikat.
 function teamCalc(company, hostUid, start, end) {
   const p = (company && company.profile) || {};
+  const T = resolveHostTerms(p, ((company && company.hostTerms) || {})[hostUid]);
   const all = Object.entries(((company && company.sessions) || {})[hostUid] || {}).map(([id, s]) => ({ id, ...s }));
   const inP = all.filter((s) => s.date >= start && s.date <= end).sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
   const ver = ((company && company.verify) || {})[hostUid] || {};
@@ -2785,22 +2818,22 @@ function teamCalc(company, hostUid, start, end) {
   const paidS = new Set(payouts.flatMap((x) => x.sessionIds || []));
   const paidA = new Set(payouts.flatMap((x) => x.adjIds || []));
   const rows = inP.filter(isDone).map((s) => {
-    const rate = rateForDate(p, s.date); const hourly = r2(s.hours * rate);
-    const auto = computeCommission(p, s.sales, s.hours);
+    const rate = rateForDate({ rates: T.rates }, s.date); const hourly = r2(s.hours * rate);
+    const auto = computeCommission({ commission: T.commissionFor(s.date) }, s.sales, s.hours);
     const repComm = r2(auto != null ? auto : s.commission);
     const v = ver[s.id]; const vstatus = v ? v.status : "pending";
     const sales = vstatus === "verified" ? Number(v.sales || 0) : Number(s.sales || 0);
     const comm = vstatus === "verified" ? r2(v.commission) : repComm;
     const total = vstatus === "rejected" ? 0 : r2(hourly + comm);
     const changed = vstatus === "verified" && (Number(v.hostSales) !== Number(s.sales || 0) || Number(v.hostHours) !== Number(s.hours || 0));
-    return { ...s, rate, hourly, repSales: Number(s.sales || 0), repComm, sales, comm, total, vstatus, vnote: (v && v.note) || "", paid: paidS.has(s.id), changed };
+    return { ...s, rate, hourly, repSales: Number(s.sales || 0), repComm, sales, comm, total, vstatus, vnote: (v && v.note) || "", paid: paidS.has(s.id), changed, probation: T.inProbation(s.date) };
   });
   const adjs = Object.entries(((company && company.adjustments) || {})[hostUid] || {}).map(([id, a]) => ({ id, ...a, amount: Number(a.amount || 0), paid: paidA.has(id) })).filter((a) => a.date >= start && a.date <= end).sort((a, b) => a.date.localeCompare(b.date));
   const verified = rows.filter((r) => r.vstatus === "verified");
   const payS = verified.filter((r) => !r.paid); const payA = adjs.filter((a) => !a.paid);
   const sum = (arr, f) => r2(arr.reduce((a, x) => a + f(x), 0));
   return {
-    rows, adjs, payouts, planned: inP.filter((s) => !isDone(s)).length,
+    T, rows, adjs, payouts, planned: inP.filter((s) => !isDone(s)).length,
     pendingCount: rows.filter((r) => r.vstatus === "pending").length,
     rejectedCount: rows.filter((r) => r.vstatus === "rejected").length,
     verifiedCount: verified.length,
@@ -2908,7 +2941,7 @@ function TeamPage({ ctx }) {
               <tbody>
                 {rows.map(({ m, c }) => (
                   <tr key={m.uid} className="cursor-pointer border-t hover:bg-violet-50" style={{ borderColor: "#F1F0F6" }} onClick={() => setOpenUid(m.uid)}>
-                    <td className="py-3"><div className="flex items-center gap-2.5"><div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white" style={{ background: "linear-gradient(135deg,#C084FC,#7C3AED)" }}>{(m.name || m.email || "?").slice(0, 2).toUpperCase()}</div><div className="min-w-0"><p className="truncate font-bold">{m.name || m.email}{m.status === "removed" && <span className="ml-1 text-[10px]" style={{ color: "#DC2626" }}>(keluar)</span>}</p><p className="truncate text-xs" style={{ color: SUB }}>{m.email}</p></div></div></td>
+                    <td className="py-3"><div className="flex items-center gap-2.5"><div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white" style={{ background: "linear-gradient(135deg,#C084FC,#7C3AED)" }}>{(m.name || m.email || "?").slice(0, 2).toUpperCase()}</div><div className="min-w-0"><p className="truncate font-bold">{m.name || m.email}{m.status === "removed" && <span className="ml-1 text-[10px]" style={{ color: "#DC2626" }}>(keluar)</span>}</p><p className="truncate text-xs" style={{ color: SUB }}>{m.email}</p>{termsLabel(c.T) && <p className="truncate text-[10px] font-bold" style={{ color: "#B45309" }}>{termsLabel(c.T)}</p>}</div></div></td>
                     <td className="py-3 text-xs"><span className="font-bold" style={{ color: "#15803D" }}>{c.verifiedCount}✓</span>{c.pendingCount > 0 && <span className="ml-1.5 font-bold" style={{ color: "#B45309" }}>{c.pendingCount} menunggu</span>}{c.rejectedCount > 0 && <span className="ml-1.5 font-bold" style={{ color: "#DC2626" }}>{c.rejectedCount}✗</span>}</td>
                     <td className="py-3 text-right">{H(c.hours)}</td>
                     <td className="py-3 text-right">{RM(c.salesVerified)}</td>
@@ -2942,10 +2975,11 @@ function TeamHostModal({ ctx, hostUid, per, onClose }) {
   const [adj, setAdj] = useState({ date: per.end < todayStr ? per.end : (per.start > todayStr ? per.start : todayStr), amount: "", note: "" });
   const [payRef, setPayRef] = useState("");
   const [busy, setBusy] = useState(false);
+  const [termsOpen, setTermsOpen] = useState(false);
   const waNum = m.phone ? String(m.phone).replace(/[^0-9]/g, "").replace(/^0/, "60") : "";
 
   const getD = (r) => draft[r.id] || { sales: String(r.repSales), commission: String(r.repComm), note: "" };
-  function setSales(r, v) { const d = getD(r); const auto = computeCommission(p, v, r.hours); setDraft({ ...draft, [r.id]: { ...d, sales: v, commission: auto != null ? String(r2(auto)) : d.commission } }); }
+  function setSales(r, v) { const d = getD(r); const auto = computeCommission({ commission: c.T.commissionFor(r.date) }, v, r.hours); setDraft({ ...draft, [r.id]: { ...d, sales: v, commission: auto != null ? String(r2(auto)) : d.commission } }); }
   function setField(r, k, v) { setDraft({ ...draft, [r.id]: { ...getD(r), [k]: v } }); }
   const vRec = (r, status) => { const d = getD(r); return { status, sales: Number(d.sales || 0), commission: r2(d.commission), note: d.note || "", hostSales: r.repSales, hostHours: r.hours }; };
   function act(r, status) { verifySessions(hostUid, { [r.id]: status ? vRec(r, status) : null }); const nd = { ...draft }; delete nd[r.id]; setDraft(nd); }
@@ -2970,6 +3004,10 @@ function TeamHostModal({ ctx, hostUid, per, onClose }) {
         <div className="flex shrink-0 items-center gap-2">{waNum && <a href={`https://wa.me/${waNum}`} target="_blank" rel="noreferrer" className="rounded-lg px-3 py-1.5 text-xs font-bold text-white" style={{ background: "#16A34A" }}>WhatsApp</a>}<button onClick={onClose} className="rounded-lg p-1.5" style={{ color: SUB }}><X size={18} /></button></div>
       </div>
 
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs" style={{ borderColor: "#E4E0F5", background: LAV }}>
+        <span><b>Terma gaji:</b> {RM(rateForDate({ rates: c.T.rates }, iso(TODAY)))}/jam hari ini · komisen {commissionRuleLabel(c.T.commissionFor(iso(TODAY)))}{termsLabel(c.T) ? ` · ${termsLabel(c.T)}` : " · ikut standard syarikat"}</span>
+        <button onClick={() => setTermsOpen(true)} className="rounded-lg px-2.5 py-1 text-[11px] font-bold text-white" style={{ background: PURPLE }}>Ubah Terma</button>
+      </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Metric label="Jumlah Gaji" value={RM(c.total)} />
         <Metric label="Sudah Dibayar" value={RM(c.paidAmount)} />
@@ -2991,7 +3029,7 @@ function TeamHostModal({ ctx, hostUid, per, onClose }) {
               const preview = editable ? r2(r.hourly + Number(d.commission || 0)) : r.total;
               return (
                 <tr key={r.id} className="border-t align-top" style={{ borderColor: "#F1F0F6", background: r.paid ? "#F8FAFC" : "#fff" }}>
-                  <td className="px-2.5 py-2"><p className="font-semibold">{fmtDateShort(r.date)}</p><p style={{ color: SUB }}>{fmtTimeShort(r.start)}–{fmtTimeShort(r.end)}</p>{r.note && <p className="max-w-[160px] truncate" style={{ color: SUB }} title={r.note}>📝 {r.note}</p>}</td>
+                  <td className="px-2.5 py-2"><p className="font-semibold">{fmtDateShort(r.date)}{r.probation && <span className="ml-1 rounded px-1 text-[9px] font-bold" style={{ background: "#FEF3C7", color: "#B45309" }}>Percubaan</span>}</p><p style={{ color: SUB }}>{fmtTimeShort(r.start)}–{fmtTimeShort(r.end)}</p>{r.note && <p className="max-w-[160px] truncate" style={{ color: SUB }} title={r.note}>📝 {r.note}</p>}</td>
                   <td className="px-2.5 py-2 text-right">{H(r.hours)} × {RM(r.rate)}<br /><b>{RM(r.hourly)}</b></td>
                   <td className="px-2.5 py-2 text-right">{RM(r.repSales)}<br /><span style={{ color: SUB }}>kom. {RM(r.repComm)}</span></td>
                   <td className="px-2.5 py-2 text-right">{editable ? <input type="number" value={d.sales} onChange={(e) => setSales(r, e.target.value)} className={inp} style={{ borderColor: Number(d.sales) !== r.repSales ? "#F59E0B" : "#E4E0F5" }} /> : (r.vstatus === "verified" ? <b style={{ color: r.sales !== r.repSales ? "#B45309" : INK }}>{RM(r.sales)}</b> : "—")}</td>
@@ -3015,7 +3053,7 @@ function TeamHostModal({ ctx, hostUid, per, onClose }) {
           </tbody>
         </table>
       </div>
-      <p className="mt-1.5 text-[11px]" style={{ color: SUB }}>Ubah "Sales Sah" jika jualan sebenar berbeza — komisen dikira semula ikut struktur syarikat ({commissionRuleLabel(p.commission)}). Slot yang disahkan dikunci di sisi host.</p>
+      <p className="mt-1.5 text-[11px]" style={{ color: SUB }}>Ubah "Sales Sah" jika jualan sebenar berbeza — komisen dikira semula ikut terma host ini ({commissionRuleLabel(c.T.baseComm)}{c.T.probationUntil ? `; percubaan hingga ${fmtDateShort(c.T.probationUntil)}` : ""}). Slot yang disahkan dikunci di sisi host.</p>
 
       <div className="mt-5 rounded-xl border p-3" style={{ borderColor: "#EEF0F4" }}>
         <p className="mb-2 text-sm font-bold">Pelarasan (bonus / potongan)</p>
@@ -3059,6 +3097,112 @@ function TeamHostModal({ ctx, hostUid, per, onClose }) {
           </div>
         </div>
       )}
+      {termsOpen && <HostTermsModal ctx={ctx} hostUid={hostUid} onClose={() => setTermsOpen(false)} />}
+    </Modal>
+  );
+}
+
+/* ---------- Terma gaji setiap host (rate/komisen khas + tempoh percubaan) ---------- */
+function HostTermsModal({ ctx, hostUid, onClose }) {
+  const { company, setHostTerms, flash } = ctx;
+  const p = (company && company.profile) || {};
+  const m = ((company && company.members) || {})[hostUid] || {};
+  const cur = ((company && company.hostTerms) || {})[hostUid] || {};
+  const cloneComm = (c) => (c ? { ...c, tiers: c.tiers ? c.tiers.map((t) => ({ ...t })) : undefined } : null);
+  const [f, setF] = useState(() => ({
+    rateMode: cur.rateMode || "standard",
+    rates: (cur.rates && cur.rates.length ? cur.rates : (p.rates && p.rates.length ? p.rates : [{ from: iso(TODAY), rate: 25 }])).map((r) => ({ ...r })),
+    commMode: cur.commMode || "standard",
+    commission: cloneComm(cur.commission) || cloneComm(p.commission) || { type: "manual" },
+    probOn: !!(cur.probation && cur.probation.until),
+    probUntil: (cur.probation && cur.probation.until) || iso(addDays(TODAY, 30)),
+    probRate: cur.probation && cur.probation.rate != null ? String(cur.probation.rate) : "",
+    probCommMode: (cur.probation && cur.probation.commMode) || "same",
+    probCommission: cloneComm(cur.probation && cur.probation.commission) || cloneComm(p.commission) || { type: "manual" },
+  }));
+  function build() {
+    const out = { rateMode: f.rateMode, commMode: f.commMode };
+    if (f.rateMode === "custom") out.rates = normalizeRatesComm({ rates: f.rates }).rates;
+    if (f.commMode === "custom") out.commission = normalizeRatesComm({ rates: [], commission: f.commission }).commission;
+    if (f.probOn) {
+      if (!f.probUntil) return "Isi tarikh tamat percubaan.";
+      if (f.probRate === "" || isNaN(Number(f.probRate))) return "Isi rate percubaan (RM/jam).";
+      out.probation = { until: f.probUntil, rate: Number(f.probRate), commMode: f.probCommMode };
+      if (f.probCommMode === "custom") out.probation.commission = normalizeRatesComm({ rates: [], commission: f.probCommission }).commission;
+    }
+    return out;
+  }
+  const built = build();
+  const T = typeof built === "string" ? null : resolveHostTerms(p, built);
+  const after = f.probOn && f.probUntil ? iso(addDays(parseISO(f.probUntil), 1)) : null;
+  function save() {
+    if (typeof built === "string") { flash(built); return; }
+    const isStd = built.rateMode === "standard" && built.commMode === "standard" && !built.probation;
+    setHostTerms(hostUid, isStd ? null : built); onClose();
+  }
+  const Tog = ({ val, set, opts }) => (
+    <div className="flex gap-1.5">{opts.map(([v, t]) => <button key={v} onClick={() => set(v)} className="flex-1 rounded-xl border px-2 py-2 text-xs font-bold" style={val === v ? { background: PURPLE, color: "#fff", borderColor: PURPLE } : { borderColor: "#EEF0F4", color: SUB }}>{t}</button>)}</div>
+  );
+  return (
+    <Modal onClose={onClose} wide>
+      <div className="mb-4 flex items-center justify-between">
+        <div><h3 className="text-base font-bold">Terma Gaji — {m.name || m.email || "Host"}</h3><p className="text-xs" style={{ color: SUB }}>Standard syarikat: {RM(rateForDate(p, iso(TODAY)))}/jam · komisen {commissionRuleLabel(p.commission)}</p></div>
+        <button onClick={onClose} className="rounded-lg p-1.5" style={{ color: SUB }}><X size={18} /></button>
+      </div>
+
+      <div className="flex flex-col gap-4">
+        <div className="rounded-xl border p-3" style={{ borderColor: "#EEF0F4" }}>
+          <p className="mb-2 text-sm font-bold">Rate per jam</p>
+          <Tog val={f.rateMode} set={(v) => setF({ ...f, rateMode: v })} opts={[["standard", "Ikut standard syarikat"], ["custom", "Rate khas host ini"]]} />
+          {f.rateMode === "custom" && <div className="mt-3 flex flex-col gap-4"><RateCommissionFields form={{ rates: f.rates }} setForm={(nf) => setF({ ...f, rates: nf.rates })} showComm={false} /></div>}
+        </div>
+
+        <div className="rounded-xl border p-3" style={{ borderColor: "#EEF0F4" }}>
+          <p className="mb-2 text-sm font-bold">Komisen</p>
+          <Tog val={f.commMode} set={(v) => setF({ ...f, commMode: v })} opts={[["standard", "Ikut standard syarikat"], ["custom", "Komisen khas host ini"]]} />
+          {f.commMode === "custom" && <div className="mt-3"><RateCommissionFields form={{ commission: f.commission }} setForm={(nf) => setF({ ...f, commission: nf.commission })} showRates={false} /></div>}
+        </div>
+
+        <div className="rounded-xl border p-3" style={{ borderColor: f.probOn ? "#FDE68A" : "#EEF0F4", background: f.probOn ? "#FFFBEB" : "#fff" }}>
+          <button onClick={() => setF({ ...f, probOn: !f.probOn })} className="flex w-full items-center justify-between">
+            <span className="text-sm font-bold">Tempoh Percubaan</span>
+            <span className="flex h-6 w-11 items-center rounded-full p-0.5 transition-all" style={{ background: f.probOn ? "#F59E0B" : "#E4E0F5" }}><span className="h-5 w-5 rounded-full bg-white transition-all" style={{ transform: f.probOn ? "translateX(20px)" : "none" }} /></span>
+          </button>
+          {f.probOn && (
+            <div className="mt-3 flex flex-col gap-3">
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Percubaan sehingga (termasuk)"><Input type="date" value={f.probUntil} onChange={(v) => setF({ ...f, probUntil: v })} /></Field>
+                <Field label="Rate percubaan (RM/jam)"><Input type="number" value={f.probRate} onChange={(v) => setF({ ...f, probRate: v })} placeholder="cth: 25" /></Field>
+              </div>
+              <Field label="Komisen semasa percubaan">
+                <Select value={f.probCommMode} onChange={(v) => setF({ ...f, probCommMode: v })}>
+                  <option value="same">Sama seperti terma biasa</option>
+                  <option value="none">Tiada komisen</option>
+                  <option value="custom">Komisen khas percubaan</option>
+                </Select>
+              </Field>
+              {f.probCommMode === "custom" && <RateCommissionFields form={{ commission: f.probCommission }} setForm={(nf) => setF({ ...f, probCommission: nf.commission })} showRates={false} />}
+            </div>
+          )}
+        </div>
+
+        {T && (
+          <div className="rounded-xl p-3 text-xs" style={{ background: LAV, color: "#475569" }}>
+            <p className="font-bold" style={{ color: PURPLE }}>Ringkasan</p>
+            {f.probOn && f.probUntil ? <>
+              <p className="mt-1">Hingga <b>{fmtDate(f.probUntil)}</b>: <b>{RM(rateForDate({ rates: T.rates }, f.probUntil))}/jam</b> · komisen <b>{commissionRuleLabel(T.commissionFor(f.probUntil))}</b></p>
+              <p>Mulai <b>{fmtDate(after)}</b>: <b>{RM(rateForDate({ rates: T.rates }, after))}/jam</b> · komisen <b>{commissionRuleLabel(T.commissionFor(after))}</b></p>
+            </> : <p className="mt-1"><b>{RM(rateForDate({ rates: T.rates }, iso(TODAY)))}/jam</b> hari ini · komisen <b>{commissionRuleLabel(T.baseComm)}</b></p>}
+            <p className="mt-1.5" style={{ color: SUB }}>Perubahan terpakai pada slot yang belum disahkan. Slot yang sudah disahkan/dibayar kekal dengan angka asal.</p>
+          </div>
+        )}
+      </div>
+
+      <div className="mt-5 flex items-center gap-2">
+        {(cur.rateMode || cur.commMode || cur.probation) && <button onClick={() => { setHostTerms(hostUid, null); onClose(); }} className="rounded-xl border px-3 py-2.5 text-xs font-bold" style={{ borderColor: "#FECACA", color: "#DC2626" }}>Reset ke standard</button>}
+        <button onClick={onClose} className="ml-auto rounded-xl border px-4 py-2.5 text-sm font-semibold" style={{ borderColor: "#EEF0F4", color: SUB }}>Batal</button>
+        <button onClick={save} className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold text-white" style={{ background: "linear-gradient(135deg,#7C3AED,#6D28D9)" }}><CheckCircle2 size={16} /> Simpan Terma</button>
+      </div>
     </Modal>
   );
 }
@@ -3066,6 +3210,7 @@ function TeamHostModal({ ctx, hostUid, per, onClose }) {
 /* ============================================================ 11. BRAND — AHLI TEAM */
 function TeamMembersPage({ ctx }) {
   const { company, setMemberStatus, deleteMember, setPage, flash } = ctx;
+  const [termsUid, setTermsUid] = useState(null);
   const p = company && company.profile;
   if (company === null) return <><PageHead title="Ahli Team" /><Panel><p className="py-8 text-center text-sm" style={{ color: SUB }}>Memuatkan…</p></Panel></>;
   if (!p) return <><PageHead title="Ahli Team" /><Panel><div className="py-8 text-center text-sm" style={{ color: SUB }}>Sediakan profil & kod syarikat dahulu. <button onClick={() => setPage("team-tetapan")} className="font-bold" style={{ color: PURPLE }}>Tetapan Syarikat →</button></div></Panel></>;
@@ -3081,7 +3226,7 @@ function TeamMembersPage({ ctx }) {
         <div className="mt-1 flex flex-wrap items-center gap-3"><p className="text-3xl font-extrabold tracking-widest">{p.code}</p>
           <button onClick={() => copy(p.code)} className="rounded-xl px-3 py-2 text-xs font-bold" style={{ background: "#fff", color: PURPLE }}>Salin Kod</button>
           <button onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank")} className="rounded-xl px-3 py-2 text-xs font-bold" style={{ background: "rgba(255,255,255,0.2)" }}>Hantar ke host (WhatsApp)</button></div>
-        <p className="mt-2 text-xs opacity-90">Host isi kod ini pada brand "{p.name}" di halaman Brand dalam akaun HostIncome mereka. Selepas diluluskan, rate & komisen mereka ikut tetapan syarikat dan slot mereka masuk ke laporan anda.</p>
+        <p className="mt-2 text-xs opacity-90">Host isi kod ini pada brand "{p.name}" di halaman Brand dalam akaun HostIncome mereka. Selepas diluluskan, slot mereka masuk ke laporan anda. Tekan "Terma Gaji" untuk set rate/komisen khas atau tempoh percubaan bagi setiap host (boleh diset sebelum diluluskan).</p>
       </div>
       {groups.map(([st, title, tone]) => {
         const list = mem.filter((m) => (m.status || "pending") === st); if (st === "removed" && !list.length) return null;
@@ -3091,8 +3236,9 @@ function TeamMembersPage({ ctx }) {
               <div className="flex flex-col gap-2">
                 {list.map((m) => (
                   <div key={m.uid} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3" style={{ borderColor: "#F1F0F6" }}>
-                    <div className="flex min-w-0 items-center gap-2.5"><div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white" style={{ background: "linear-gradient(135deg,#C084FC,#7C3AED)" }}>{(m.name || m.email || "?").slice(0, 2).toUpperCase()}</div><div className="min-w-0"><p className="truncate text-sm font-bold">{m.name || "-"} <Pill tone={tone}>{title.split(" ")[0]}</Pill></p><p className="truncate text-xs" style={{ color: SUB }}>{m.email}{m.phone ? ` · ${m.phone}` : ""} · sertai {m.joinedAt || "-"}</p></div></div>
-                    <div className="flex gap-1.5">
+                    <div className="flex min-w-0 items-center gap-2.5"><div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white" style={{ background: "linear-gradient(135deg,#C084FC,#7C3AED)" }}>{(m.name || m.email || "?").slice(0, 2).toUpperCase()}</div><div className="min-w-0"><p className="truncate text-sm font-bold">{m.name || "-"} <Pill tone={tone}>{title.split(" ")[0]}</Pill></p><p className="truncate text-xs" style={{ color: SUB }}>{m.email}{m.phone ? ` · ${m.phone}` : ""} · sertai {m.joinedAt || "-"}</p>{(() => { const l = termsLabel(resolveHostTerms(p, (company.hostTerms || {})[m.uid])); return <p className="truncate text-[11px] font-semibold" style={{ color: l ? "#B45309" : SUB }}>{l || "Terma standard syarikat"}</p>; })()}</div></div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {st !== "removed" && <button onClick={() => setTermsUid(m.uid)} className="rounded-lg border px-3 py-1.5 text-xs font-bold" style={{ borderColor: "#E4E0F5", color: PURPLE }}>Terma Gaji</button>}
                       {st === "pending" && <><button onClick={() => setMemberStatus(m.uid, "active")} className="rounded-lg px-3 py-1.5 text-xs font-bold text-white" style={{ background: "#16A34A" }}>Luluskan</button><button onClick={() => { if (confirm("Tolak permintaan ini?")) deleteMember(m.uid); }} className="rounded-lg border px-3 py-1.5 text-xs font-bold" style={{ borderColor: "#FECACA", color: "#DC2626" }}>Tolak</button></>}
                       {st === "active" && <button onClick={() => { if (confirm("Keluarkan host ini dari team? Rekod lama kekal untuk laporan.")) setMemberStatus(m.uid, "removed"); }} className="rounded-lg border px-3 py-1.5 text-xs font-bold" style={{ borderColor: "#FECACA", color: "#DC2626" }}>Keluarkan</button>}
                       {st === "removed" && <button onClick={() => setMemberStatus(m.uid, "active")} className="rounded-lg border px-3 py-1.5 text-xs font-bold" style={{ borderColor: "#BBF7D0", color: "#15803D" }}>Aktifkan semula</button>}
@@ -3104,6 +3250,7 @@ function TeamMembersPage({ ctx }) {
           </Panel>
         );
       })}
+      {termsUid && <HostTermsModal ctx={ctx} hostUid={termsUid} onClose={() => setTermsUid(null)} />}
     </>
   );
 }
@@ -3153,7 +3300,7 @@ function CompanySettingsPage({ ctx }) {
         <Panel title="Rate & Komisen (untuk semua host)" className="self-start">
           <div className="flex flex-col gap-4">
             <RateCommissionFields form={f} setForm={setF} />
-            <p className="text-[11px]" style={{ color: SUB }}>Tetapan ini menggantikan rate/komisen yang host isi sendiri bagi brand ini. Slot yang sudah DISAHKAN kekal dengan angka yang disahkan.</p>
+            <p className="text-[11px]" style={{ color: SUB }}>Ini terma <b>standard</b> untuk semua host. Host yang gajinya berbeza atau dalam tempoh percubaan — set di Ahli Team → "Terma Gaji". Slot yang sudah DISAHKAN kekal dengan angka yang disahkan.</p>
             <button disabled={busy} onClick={save} className="inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold text-white" style={{ background: busy ? "#CBD5E1" : "linear-gradient(135deg,#7C3AED,#6D28D9)", boxShadow: "0 8px 18px rgba(109,40,217,0.28)" }}><CheckCircle2 size={16} /> {busy ? "Menyimpan…" : p ? "Simpan Tetapan" : "Cipta Profil Syarikat"}</button>
           </div>
         </Panel>
