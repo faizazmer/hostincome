@@ -1265,6 +1265,7 @@ export default function HostIncome() {
   const [team, setTeam] = useState({});              // akaun Host: { [companyId]: { profile, member, mirror, verify, adjustments, payouts } }
   const [sessionsLoaded, setSessionsLoaded] = useState(false);
   const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
   const fb = useRef(null);
   const pendingRef = useRef(null); // kod rujukan sementara semasa pendaftaran
   const pendingPhone = useRef(null); // no. telefon sementara semasa pendaftaran
@@ -1357,7 +1358,7 @@ export default function HostIncome() {
       offs.push(onValue(p("brands"), (s) => setBrands(toArr(s.val()))));
       offs.push(onValue(p("sessions"), (s) => { setSessions(toArr(s.val())); setSessionsLoaded(true); }));
       offs.push(onValue(p("claims"), (s) => setClaims(toArr(s.val()).map((c) => ({ ...c, sessionIds: c.sessionIds || [] })))));
-      offs.push(onValue(p("settings"), (s) => { const v = s.val(); if (v) setSettings(v); }));
+      offs.push(onValue(p("settings"), (s) => { const v = s.val(); if (v) setSettings(v); setSettingsLoaded(true); }));
       offs.push(onValue(p("payProof"), (s) => setPayProof(s.val() || {})));
       fb.current.path = (x) => dataPath(uid, x);
       setCloud(true); setLoading(false);
@@ -1406,7 +1407,7 @@ export default function HostIncome() {
   }
   async function logout() {
     try { const { signOut } = fb.current.authMod; await signOut(fb.current.auth); } catch (e) {}
-    setProfile(null); setCloud(false); setBrands([]); setSessions([]); setClaims([]); setPayProof({}); setCompany(null); setTeam({}); setSessionsLoaded(false); setPage("dashboard");
+    setProfile(null); setCloud(false); setBrands([]); setSessions([]); setClaims([]); setPayProof({}); setCompany(null); setTeam({}); setSessionsLoaded(false); setSettingsLoaded(false); setPage("dashboard");
   }
   // --- Admin actions ---
   function setUserRole(uid, role) { fb.current.update(fb.current.usersPath(uid), { role }); flash("Role dikemaskini."); }
@@ -1522,6 +1523,16 @@ export default function HostIncome() {
     if (Object.keys(patch).length) fb.current.update(fb.current.ref(fb.current.database), patch).catch((e) => console.error("Sync jadual team gagal:", e));
   }, [team, sessions, sessionsLoaded, cloud, isBrand, authUser, effBrands]);
 
+  // --- Host: kongsi maklumat bank (dari Tetapan) kepada syarikat yang disertai — untuk bayaran gaji
+  useEffect(() => {
+    if (!cloud || !settingsLoaded || isBrand || !authUser || !fb.current) return;
+    const bank = { bankName: settings.bankName || "", bankAccount: settings.bankAccount || "", holder: settings.hostName || "" };
+    Object.entries(team).forEach(([cid, t]) => {
+      if (!t.memberLoaded || !t.member) return; const cur = t.member.bank || {};
+      if (cur.bankName !== bank.bankName || cur.bankAccount !== bank.bankAccount || cur.holder !== bank.holder) fb.current.set(cref(`companies/${cid}/members/${authUser.uid}/bank`), bank).catch((e) => console.error("Kongsi bank gagal:", e));
+    });
+  }, [team, settings.bankName, settings.bankAccount, settings.hostName, settingsLoaded, cloud, isBrand, authUser]);
+
   // --- Host: minta ubah / batal slot yang ditetapkan brand (perlu kelulusan)
   function requestSlotChange(s, req) {
     const cid = s.fromCompany; if (!cid || !fb.current) return;
@@ -1590,7 +1601,13 @@ export default function HostIncome() {
   }
   function addAdjustment(hostUid, a) { const id = "a" + Date.now(); fb.current.set(myCo(`adjustments/${hostUid}/${id}`), { date: a.date, amount: Number(a.amount || 0), note: a.note || "", at: iso(new Date()) }); flash("Pelarasan ditambah."); }
   function deleteAdjustment(hostUid, id) { fb.current.remove(myCo(`adjustments/${hostUid}/${id}`)); flash("Pelarasan dipadam."); }
-  function recordPayout(hostUid, payout) { const id = "p" + Date.now() + Math.floor(Math.random() * 1000); return fb.current.set(myCo(`payouts/${hostUid}/${id}`), { ...payout, paidAt: iso(TODAY), at: new Date().toISOString() }); }
+  async function recordPayout(hostUid, payout) {
+    const id = "p" + Date.now() + Math.floor(Math.random() * 1000);
+    const slipNo = `SB-${String(payout.end || iso(TODAY)).replace(/-/g, "").slice(2)}-${id.slice(-5).toUpperCase()}`;
+    const rec = { ...payout, slipNo, paidAt: payout.paidAt || iso(TODAY), at: new Date().toISOString() };
+    await fb.current.set(myCo(`payouts/${hostUid}/${id}`), rec);
+    return { id, ...rec };
+  }
   function scheduleSlots(hostUid, map) { // map: { slotId: {date,start,end,note} | null }
     const patch = {}; Object.entries(map).forEach(([id, v]) => { patch[id] = v ? { date: v.date, start: v.start, end: v.end, note: v.note || "", ver: Date.now(), at: iso(new Date()) } : null; });
     return fb.current.update(myCo(`schedule/${hostUid}`), patch);
@@ -1707,7 +1724,7 @@ export default function HostIncome() {
     ...(isAdmin ? [{ id: "affiliate-admin", label: "Affiliate", Icon: Share2 }] : []),
     ...(isAdmin ? [{ id: "admin", label: "Admin", Icon: ShieldCheck }] : []),
   ];
-  const ctx = { openTutorial: () => setTutorialOpen(true), brands: effBrands, sessions: effSessions, claims, data, isBrand, company, team, saveBrandTeam, saveCompanyProfile, setMemberStatus, deleteMember, verifySessions, addAdjustment, deleteAdjustment, recordPayout, deletePayout, setHostTerms, scheduleSlots, setSlotRequest, requestSlotChange, dismissRequest, settings, setSettings, saveSettings, cloud, upsertSession, deleteSession, addBrand, updateBrand, deleteBrand, createClaim, markClaimPaid, reopenClaim, setClaimAdjustment, setPage, flash, isAdmin, authUser, profile, users, markTutorialSeen, demo, exitDemo, login, register, logout, setUserRole, setUserStatus, setUserBilling, setUserBillingMulti, setUserAffiliate, setUserSubPrice, setUserMonthPrice, deleteUserRecord, resendVerification, reloadUser, payProof, submitPayProof, fetchPayProofs, fetchUserSettings, approvePayment, rejectPayment, setUserReferredBy, setUserReopenPerm, recordAffiliatePayout, deleteAffiliatePayout };
+  const ctx = { uid: authUser ? authUser.uid : null, openTutorial: () => setTutorialOpen(true), brands: effBrands, sessions: effSessions, claims, data, isBrand, company, team, saveBrandTeam, saveCompanyProfile, setMemberStatus, deleteMember, verifySessions, addAdjustment, deleteAdjustment, recordPayout, deletePayout, setHostTerms, scheduleSlots, setSlotRequest, requestSlotChange, dismissRequest, settings, setSettings, saveSettings, cloud, upsertSession, deleteSession, addBrand, updateBrand, deleteBrand, createClaim, markClaimPaid, reopenClaim, setClaimAdjustment, setPage, flash, isAdmin, authUser, profile, users, markTutorialSeen, demo, exitDemo, login, register, logout, setUserRole, setUserStatus, setUserBilling, setUserBillingMulti, setUserAffiliate, setUserSubPrice, setUserMonthPrice, deleteUserRecord, resendVerification, reloadUser, payProof, submitPayProof, fetchPayProofs, fetchUserSettings, approvePayment, rejectPayment, setUserReferredBy, setUserReopenPerm, recordAffiliatePayout, deleteAffiliatePayout };
 
   if (USE_FB && !demo) {
     if (!authReady) return <FullLoader text="Memuatkan…" />;
@@ -1732,6 +1749,9 @@ export default function HostIncome() {
           .hi-card { position: static !important; max-height: none !important; overflow: visible !important; box-shadow: none !important; padding: 0 !important; border-radius: 0 !important; }
           #invoice-print { position: absolute; left: 0; top: 0; width: 100%; padding: 16px; border: none !important; box-shadow: none !important; background: #fff !important; }
           .print-only { display: flex !important; visibility: visible !important; }
+          .slip-page { break-after: page; border: none !important; margin: 0 !important; border-radius: 0 !important; }
+          .slip-page:last-child { break-after: auto; }
+          * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         }
         .print-only { display: none; }
         @keyframes pop { from { transform: translateY(8px) scale(.98); opacity:0 } to { transform:none; opacity:1 } }
@@ -3076,7 +3096,7 @@ function TeamPage({ ctx }) {
   const [cFrom, setCFrom] = useState(iso(addDays(TODAY, -6)));
   const [cTo, setCTo] = useState(iso(TODAY));
   const [openUid, setOpenUid] = useState(null);
-  const [busy, setBusy] = useState(false);
+  const [bulkPay, setBulkPay] = useState(false);
 
   if (company === null) return <><PageHead title="Team & Gaji" /><Panel><p className="py-8 text-center text-sm" style={{ color: SUB }}>Memuatkan data team…</p></Panel></>;
   if (!p) return (
@@ -3091,14 +3111,6 @@ function TeamPage({ ctx }) {
   const tot = rows.reduce((a, { c }) => ({ total: a.total + c.total, paid: a.paid + c.paidAmount, payable: a.payable + c.payable, pending: a.pending + c.pendingCount, hours: a.hours + c.hours }), { total: 0, paid: 0, payable: 0, pending: 0, hours: 0 });
   const payableHosts = rows.filter(({ c }) => c.payS.length + c.payA.length > 0);
 
-  async function payAll() {
-    if (payableHosts.length === 0) { flash("Tiada baki untuk dibayar dalam tempoh ini."); return; }
-    if (!confirm(`Tanda DIBAYAR untuk ${payableHosts.length} host, jumlah ${RM(r2(tot.payable))}?\n\nHanya slot yang DISAHKAN + pelarasan dalam tempoh ${rangeLabel(per.start, per.end)}.${tot.pending ? `\n${tot.pending} slot masih menunggu pengesahan dan TIDAK termasuk.` : ""}`)) return;
-    setBusy(true);
-    try { for (const { m, c } of payableHosts) await recordPayout(m.uid, buildPayout(c, per, "")); flash("Bayaran direkodkan untuk semua host."); }
-    catch (e) { console.error(e); flash("Sebahagian bayaran gagal direkod."); }
-    setBusy(false);
-  }
   function exportCSV() {
     const out = [[`${p.name || "Syarikat"} — Laporan Gaji Team`], [`Tempoh: ${fmtDate(per.start)} – ${fmtDate(per.end)}`], [],
       ["Host", "Tarikh", "Masa", "Jam", "Rate (RM)", "Pendapatan Jam (RM)", "Sales Dilapor (RM)", "Sales Disahkan (RM)", "Komisen (RM)", "Status Pengesahan", "Jumlah (RM)", "Dibayar", "Nota"]];
@@ -3142,7 +3154,7 @@ function TeamPage({ ctx }) {
       <Panel className="mt-6" title={`Host — ${rangeLabel(per.start, per.end)}`}
         action={<div className="flex flex-wrap gap-2">
           <button onClick={exportCSV} className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold" style={{ borderColor: "#EEF0F4", color: PURPLE }}><Download size={14} /> Export Excel (CSV)</button>
-          <button disabled={busy} onClick={payAll} className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-white" style={{ background: busy ? "#CBD5E1" : "#16A34A" }}><CheckCircle2 size={14} /> Tanda Semua Dibayar</button>
+          <button onClick={() => setBulkPay(true)} className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-white" style={{ background: "#16A34A" }}><Wallet size={14} /> Bayaran Pukal & Slip</button>
         </div>}>
         {rows.length === 0 ? <p className="py-8 text-center text-sm" style={{ color: SUB }}>Belum ada host dalam team. <button onClick={() => setPage("team-ahli")} className="font-bold" style={{ color: PURPLE }}>Jemput host →</button></p> : (
           <div className="overflow-x-auto">
@@ -3171,6 +3183,7 @@ function TeamPage({ ctx }) {
       </Panel>
 
       {openUid && <TeamHostModal ctx={ctx} hostUid={openUid} per={per} onClose={() => setOpenUid(null)} />}
+      {bulkPay && <BulkPayModal ctx={ctx} per0={per} onClose={() => setBulkPay(false)} />}
     </>
   );
 }
@@ -3186,6 +3199,7 @@ function TeamHostModal({ ctx, hostUid, per, onClose }) {
   const [payRef, setPayRef] = useState("");
   const [busy, setBusy] = useState(false);
   const [termsOpen, setTermsOpen] = useState(false);
+  const [slips, setSlips] = useState(null);
   const waNum = m.phone ? String(m.phone).replace(/[^0-9]/g, "").replace(/^0/, "60") : "";
 
   const getD = (r) => draft[r.id] || { sales: String(r.repSales), commission: String(r.repComm), note: "" };
@@ -3200,7 +3214,7 @@ function TeamHostModal({ ctx, hostUid, per, onClose }) {
   async function pay() {
     if (c.payS.length + c.payA.length === 0) { flash("Tiada item untuk dibayar."); return; }
     if (!confirm(`Tanda DIBAYAR ${RM(c.payable)} kepada ${m.name || m.email}?`)) return;
-    setBusy(true); try { await recordPayout(hostUid, buildPayout(c, per, payRef)); setPayRef(""); flash("Bayaran direkodkan."); } catch (e) { console.error(e); flash("Gagal rekod bayaran."); } setBusy(false);
+    setBusy(true); try { const rec = await recordPayout(hostUid, buildPayout(c, per, payRef)); setPayRef(""); flash("Bayaran direkodkan."); setSlips([slipData(company, hostUid, rec)]); } catch (e) { console.error(e); flash("Gagal rekod bayaran."); } setBusy(false);
   }
   const inp = "w-24 rounded-lg border px-2 py-1 text-right text-xs font-semibold outline-none";
 
@@ -3301,13 +3315,14 @@ function TeamHostModal({ ctx, hostUid, per, onClose }) {
             {c.payouts.slice(0, 12).map((x) => (
               <div key={x.id} className="flex items-center justify-between gap-2 rounded-lg border p-2 text-xs" style={{ borderColor: "#F1F0F6" }}>
                 <span><b>{RM(x.total || 0)}</b> · {x.start ? rangeLabel(x.start, x.end) : ""} · dibayar {x.paidAt ? fmtDate(x.paidAt) : ""}{x.ref ? ` · ${x.ref}` : ""} <span style={{ color: SUB }}>({x.sessions || 0} slot{x.adjustment ? `, pelarasan ${RM(x.adjustment)}` : ""})</span></span>
-                <button onClick={() => { if (confirm("Batalkan rekod bayaran ini? Slot & pelarasan berkaitan akan kembali 'belum dibayar'.")) deletePayout(hostUid, x.id); }} className="shrink-0 rounded border px-2 py-1 text-[11px] font-bold" style={{ borderColor: "#FECACA", color: "#DC2626" }}>Batal</button>
+                <span className="flex shrink-0 gap-1"><button onClick={() => setSlips([slipData(company, hostUid, x)])} className="rounded border px-2 py-1 text-[11px] font-bold" style={{ borderColor: "#E4E0F5", color: PURPLE }}>Slip</button><button onClick={() => { if (confirm("Batalkan rekod bayaran ini? Slot & pelarasan berkaitan akan kembali 'belum dibayar'.")) deletePayout(hostUid, x.id); }} className="rounded border px-2 py-1 text-[11px] font-bold" style={{ borderColor: "#FECACA", color: "#DC2626" }}>Batal</button></span>
               </div>
             ))}
           </div>
         </div>
       )}
       {termsOpen && <HostTermsModal ctx={ctx} hostUid={hostUid} onClose={() => setTermsOpen(false)} />}
+      {slips && <SlipPrintModal profile={p} slips={slips} onClose={() => setSlips(null)} />}
     </Modal>
   );
 }
@@ -3521,7 +3536,8 @@ function CompanySettingsPage({ ctx }) {
 
 /* ============================================================ 13. HOST — BAYARAN DARI SYARIKAT (Team) */
 function HostTeamPayments({ ctx }) {
-  const { team, brands, sessions } = ctx;
+  const { team, brands, sessions, uid } = ctx;
+  const [slipView, setSlipView] = useState(null);
   const cids = Object.keys(team || {}); if (cids.length === 0) return null;
   return (
     <Panel className="mt-6" title="Team — Pengesahan & Bayaran dari Syarikat">
@@ -3543,7 +3559,7 @@ function HostTeamPayments({ ctx }) {
                 {mine.filter((s) => s.teamStatus === "rejected").slice(0, 5).map((s) => <p key={s.id} className="mt-1.5 text-[11px]" style={{ color: "#DC2626" }}>Ditolak: {fmtDateShort(s.date)} {fmtTimeShort(s.start)}–{fmtTimeShort(s.end)}{s.teamNote ? ` — ${s.teamNote}` : ""}</p>)}
                 <p className="mb-1.5 mt-3 text-xs font-bold" style={{ color: SUB }}>Bayaran diterima</p>
                 {payouts.length === 0 ? <p className="text-xs" style={{ color: SUB }}>Belum ada rekod bayaran.</p> : payouts.slice(0, 10).map((x) => (
-                  <div key={x.id} className="mb-1 flex items-center justify-between rounded-lg border p-2 text-xs" style={{ borderColor: "#F1F0F6" }}><span>{x.start ? rangeLabel(x.start, x.end) : ""} · {x.sessions || 0} slot{x.adjustment ? ` · pelarasan ${RM(x.adjustment)}` : ""}{x.ref ? ` · ${x.ref}` : ""}</span><span className="font-extrabold" style={{ color: "#15803D" }}>{RM(x.total || 0)}</span></div>
+                  <div key={x.id} className="mb-1 flex items-center justify-between rounded-lg border p-2 text-xs" style={{ borderColor: "#F1F0F6" }}><span>{x.start ? rangeLabel(x.start, x.end) : ""} · {x.sessions || 0} slot{x.adjustment ? ` · pelarasan ${RM(x.adjustment)}` : ""}{x.ref ? ` · ${x.ref}` : ""}</span><span className="flex items-center gap-2"><span className="font-extrabold" style={{ color: "#15803D" }}>{RM(x.total || 0)}</span>{uid && <button onClick={() => setSlipView({ profile: t.profile, slips: [slipData(hostCompanyView(t, uid), uid, x)] })} className="rounded border px-2 py-0.5 text-[11px] font-bold" style={{ borderColor: "#E4E0F5", color: PURPLE }}>Slip</button>}</span></div>
                 ))}
                 {adjs.length > 0 && <>
                   <p className="mb-1.5 mt-3 text-xs font-bold" style={{ color: SUB }}>Pelarasan oleh syarikat</p>
@@ -3554,6 +3570,7 @@ function HostTeamPayments({ ctx }) {
           );
         })}
       </div>
+      {slipView && <SlipPrintModal profile={slipView.profile} slips={slipView.slips} onClose={() => setSlipView(null)} />}
     </Panel>
   );
 }
@@ -4053,5 +4070,245 @@ function HostTeamNotices({ ctx }) {
         </div>
       ))}
     </div>
+  );
+}
+
+/* ============================================================ 16. SLIP BAYARAN & BAYARAN PUKAL */
+// Pandangan "syarikat" dari sisi host (data host sendiri sahaja) — supaya host boleh lihat slip yang sama.
+function hostCompanyView(t, uid) {
+  return { profile: t.profile || {}, members: { [uid]: t.member || {} }, sessions: { [uid]: t.mirror || {} }, verify: { [uid]: t.verify || {} }, adjustments: { [uid]: t.adjustments || {} }, payouts: { [uid]: t.payouts || {} }, hostTerms: { [uid]: t.terms || null } };
+}
+// Data satu slip: payout (sudah dibayar) ATAU draf (slot disahkan + pelarasan belum dibayar dalam tempoh).
+function slipData(company, hostUid, payout, start, end) {
+  let rows, adjs;
+  if (payout) {
+    const all = teamCalc(company, hostUid, "0000-01-01", "9999-12-31");
+    const sIds = new Set(payout.sessionIds || []), aIds = new Set(payout.adjIds || []);
+    rows = all.rows.filter((r) => sIds.has(r.id)); adjs = all.adjs.filter((a) => aIds.has(a.id));
+    start = payout.start; end = payout.end;
+  } else { const c = teamCalc(company, hostUid, start, end); rows = c.payS; adjs = c.payA; }
+  const sum = (arr, f) => r2(arr.reduce((a, x) => a + f(x), 0));
+  const computed = r2(sum(rows, (r) => r.total) + sum(adjs, (a) => a.amount));
+  return {
+    hostUid, member: ((company && company.members) || {})[hostUid] || {}, rows, adjs, start, end,
+    hours: sum(rows, (r) => r.hours), hourly: sum(rows, (r) => r.hourly), commission: sum(rows, (r) => r.comm), adjustment: sum(adjs, (a) => a.amount),
+    total: payout && payout.total != null ? r2(payout.total) : computed,
+    paid: !!payout, slipNo: (payout && payout.slipNo) || "", paidAt: payout && payout.paidAt, ref: (payout && payout.ref) || "",
+  };
+}
+function SlipPage({ profile, d }) {
+  const p = profile || {}; const m = d.member || {}; const bank = m.bank || {};
+  const th = "px-2 py-1.5 text-left font-semibold"; const td = "px-2 py-1.5";
+  return (
+    <div className="slip-page mb-8 rounded-2xl border bg-white p-6 text-[12px]" style={{ borderColor: "#EEF0F4", color: INK }}>
+      <div className="flex items-start justify-between gap-4 border-b pb-4" style={{ borderColor: "#EEF0F4" }}>
+        <div className="flex items-center gap-3">
+          <LogoBox src={p.logo} name={p.name || "S"} color={PURPLE} size={48} />
+          <div><p className="text-base font-extrabold">{p.name}</p>{p.address && <p className="max-w-[300px] text-[11px]" style={{ color: SUB }}>{p.address}</p>}{p.phone && <p className="text-[11px]" style={{ color: SUB }}>{p.phone}</p>}</div>
+        </div>
+        <div className="text-right">
+          <p className="text-lg font-extrabold tracking-wide" style={{ color: PURPLE }}>SLIP BAYARAN</p>
+          <p className="text-[11px] font-bold">{d.slipNo || "DRAF"}</p>
+          <p className="text-[11px]" style={{ color: SUB }}>Tempoh: {fmtDate(d.start)} – {fmtDate(d.end)}</p>
+          {d.paid && <p className="text-[11px]" style={{ color: SUB }}>Tarikh bayar: {fmtDate(d.paidAt)}</p>}
+        </div>
+      </div>
+      <div className="mt-4 grid grid-cols-2 gap-4">
+        <div className="rounded-xl p-3" style={{ background: "#FAFAFE" }}>
+          <p className="text-[10px] font-bold uppercase" style={{ color: SUB }}>Dibayar kepada</p>
+          <p className="mt-1 text-sm font-bold">{m.name || "-"}</p>
+          <p style={{ color: SUB }}>{m.email}{m.phone ? ` · ${m.phone}` : ""}</p>
+        </div>
+        <div className="rounded-xl p-3" style={{ background: "#FAFAFE" }}>
+          <p className="text-[10px] font-bold uppercase" style={{ color: SUB }}>Akaun bank penerima</p>
+          {bank.bankAccount ? <><p className="mt-1 text-sm font-bold">{bank.bankName} · {bank.bankAccount}</p><p style={{ color: SUB }}>a/n {bank.holder || m.name}</p></> : <p className="mt-1 font-semibold" style={{ color: "#B45309" }}>Host belum isi maklumat bank di Tetapan.</p>}
+        </div>
+      </div>
+      <table className="mt-4 w-full">
+        <thead><tr style={{ background: LAV, color: PURPLE }}><th className={th}>Tarikh</th><th className={th}>Masa</th><th className={`${th} text-right`}>Jam</th><th className={`${th} text-right`}>Rate</th><th className={`${th} text-right`}>Pend. Jam</th><th className={`${th} text-right`}>Sales Sah</th><th className={`${th} text-right`}>Komisen</th><th className={`${th} text-right`}>Jumlah</th></tr></thead>
+        <tbody>
+          {d.rows.length === 0 && <tr><td colSpan={8} className="py-3 text-center" style={{ color: SUB }}>Tiada slot.</td></tr>}
+          {d.rows.map((r) => <tr key={r.id} className="border-b" style={{ borderColor: "#F1F0F6" }}><td className={td}>{fmtDateShort(r.date)}{r.probation ? " (percubaan)" : ""}</td><td className={td}>{fmtTimeShort(r.start)}–{fmtTimeShort(r.end)}</td><td className={`${td} text-right`}>{H(r.hours)}</td><td className={`${td} text-right`}>{RM(r.rate)}</td><td className={`${td} text-right`}>{RM(r.hourly)}</td><td className={`${td} text-right`}>{RM(r.sales)}</td><td className={`${td} text-right`}>{RM(r.comm)}</td><td className={`${td} text-right font-bold`}>{RM(r.total)}</td></tr>)}
+          {d.adjs.map((a) => <tr key={a.id} className="border-b" style={{ borderColor: "#F1F0F6" }}><td className={td}>{fmtDateShort(a.date)}</td><td className={td} colSpan={6}>Pelarasan{a.note ? ` — ${a.note}` : ""}</td><td className={`${td} text-right font-bold`} style={{ color: a.amount < 0 ? "#DC2626" : "#15803D" }}>{a.amount > 0 ? "+" : ""}{RM(a.amount)}</td></tr>)}
+        </tbody>
+      </table>
+      <div className="mt-4 flex items-end justify-between gap-4">
+        <div>
+          {d.paid ? <div className="inline-block rounded-xl border-2 px-4 py-2 text-center" style={{ borderColor: "#16A34A", color: "#15803D", transform: "rotate(-4deg)" }}><p className="text-base font-extrabold tracking-widest">DIBAYAR</p><p className="text-[10px] font-semibold">{fmtDate(d.paidAt)}{d.ref ? ` · ${d.ref}` : ""}</p></div>
+            : <div className="inline-block rounded-xl border-2 border-dashed px-4 py-2" style={{ borderColor: "#F59E0B", color: "#B45309" }}><p className="text-sm font-extrabold">DRAF — BELUM DIBAYAR</p></div>}
+        </div>
+        <div className="w-64 text-[12px]">
+          <div className="flex justify-between py-0.5"><span style={{ color: SUB }}>{d.rows.length} slot · {H(d.hours)} jam</span><span>{RM(d.hourly)}</span></div>
+          <div className="flex justify-between py-0.5"><span style={{ color: SUB }}>Komisen</span><span>{RM(d.commission)}</span></div>
+          <div className="flex justify-between py-0.5"><span style={{ color: SUB }}>Pelarasan</span><span>{RM(d.adjustment)}</span></div>
+          <div className="mt-1 flex justify-between rounded-lg px-3 py-2 text-white" style={{ background: "linear-gradient(135deg,#7C3AED,#6D28D9)" }}><span className="font-bold">JUMLAH</span><span className="text-base font-extrabold">{RM(d.total)}</span></div>
+        </div>
+      </div>
+      <p className="mt-5 text-center text-[10px]" style={{ color: SUB }}>Slip ini dijana oleh sistem HostIncome · {p.name}</p>
+    </div>
+  );
+}
+function SlipSummaryPage({ profile, slips }) {
+  const tot = r2(slips.reduce((a, d) => a + d.total, 0)); const p = profile || {};
+  const paid = slips.every((d) => d.paid);
+  return (
+    <div className="slip-page mb-8 rounded-2xl border bg-white p-6 text-[12px]" style={{ borderColor: "#EEF0F4", color: INK }}>
+      <div className="flex items-start justify-between border-b pb-3" style={{ borderColor: "#EEF0F4" }}>
+        <div><p className="text-base font-extrabold">{p.name}</p><p className="text-lg font-extrabold" style={{ color: PURPLE }}>RINGKASAN BAYARAN {paid ? "" : "(DRAF)"}</p></div>
+        <div className="text-right text-[11px]" style={{ color: SUB }}><p>Tempoh: {fmtDate(slips[0].start)} – {fmtDate(slips[0].end)}</p>{paid && slips[0].paidAt && <p>Tarikh bayar: {fmtDate(slips[0].paidAt)}</p>}</div>
+      </div>
+      <table className="mt-4 w-full">
+        <thead><tr style={{ background: LAV, color: PURPLE }}>{["Bil", "Host", "Bank", "No. Akaun", "Slot", "Jam", "Amaun", "No. Slip"].map((h, i) => <th key={h} className={`px-2 py-1.5 font-semibold ${i >= 4 && i <= 6 ? "text-right" : "text-left"}`}>{h}</th>)}</tr></thead>
+        <tbody>{slips.map((d, i) => { const b = (d.member && d.member.bank) || {}; return <tr key={d.hostUid} className="border-b" style={{ borderColor: "#F1F0F6" }}><td className="px-2 py-1.5">{i + 1}</td><td className="px-2 py-1.5 font-semibold">{d.member.name || d.member.email}</td><td className="px-2 py-1.5">{b.bankName || "-"}</td><td className="px-2 py-1.5">{b.bankAccount || <span style={{ color: "#B45309" }}>tiada</span>}</td><td className="px-2 py-1.5 text-right">{d.rows.length}</td><td className="px-2 py-1.5 text-right">{H(d.hours)}</td><td className="px-2 py-1.5 text-right font-bold">{RM(d.total)}</td><td className="px-2 py-1.5">{d.slipNo || "DRAF"}</td></tr>; })}</tbody>
+        <tfoot><tr><td colSpan={6} className="px-2 pt-3 text-right font-bold">JUMLAH KESELURUHAN</td><td className="px-2 pt-3 text-right text-base font-extrabold" style={{ color: PURPLE }}>{RM(tot)}</td><td /></tr></tfoot>
+      </table>
+    </div>
+  );
+}
+// Cetak elemen dalam dokumen berasingan (iframe) — sokong banyak muka surat (satu slip satu muka surat).
+function buildPrintHTML(el, title) {
+  const styles = [...document.querySelectorAll('style, link[rel="stylesheet"]')].map((n) => (n.tagName === "LINK" ? `<link rel="stylesheet" href="${n.href}">` : n.outerHTML)).join("");
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${title || "Slip"}</title>${styles}<style>
+    @page { size: A4; margin: 12mm; }
+    html, body { background: #fff !important; margin: 0; font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    .slip-page { break-after: page; page-break-after: always; border: none !important; box-shadow: none !important; margin: 0 !important; border-radius: 0 !important; padding: 0 !important; }
+    .slip-page:last-child { break-after: auto; page-break-after: auto; }
+    * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+  </style></head><body>${el.innerHTML}</body></html>`;
+}
+function printElement(el, title) {
+  if (!el) return;
+  const old = document.getElementById("hi-print-frame"); if (old) old.remove();
+  const f = document.createElement("iframe");
+  f.id = "hi-print-frame"; f.setAttribute("aria-hidden", "true");
+  Object.assign(f.style, { position: "fixed", right: "0", bottom: "0", width: "0", height: "0", border: "0", visibility: "hidden" });
+  document.body.appendChild(f);
+  const d = f.contentWindow.document; d.open(); d.write(buildPrintHTML(el, title)); d.close();
+  const go = () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { window.print(); } };
+  // tunggu CSS dimuat (link stylesheet dalam build production)
+  setTimeout(go, 600);
+}
+function SlipPrintModal({ profile, slips, onClose }) {
+  const printRef = useRef(null);
+  if (!slips || !slips.length) return null;
+  const waText = (d) => `Salam ${d.member.name || ""}, ${d.paid ? "bayaran" : "draf bayaran"} untuk tempoh ${fmtDate(d.start)} – ${fmtDate(d.end)}: ${RM(d.total)} (${d.rows.length} slot${d.adjustment ? `, pelarasan ${RM(d.adjustment)}` : ""}).${d.paid ? ` Dibayar ${fmtDate(d.paidAt)}${d.ref ? `, ref ${d.ref}` : ""}.` : ""} No. slip: ${d.slipNo || "-"}. — ${(profile && profile.name) || ""}`;
+  const wa = (d) => { const ph = String(d.member.phone || "").replace(/[^0-9]/g, "").replace(/^0/, "60"); return `https://wa.me/${ph}?text=${encodeURIComponent(waText(d))}`; };
+  return (
+    <Modal onClose={onClose} xl>
+      <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-2">
+        <div><h3 className="text-base font-bold">Slip Bayaran ({slips.length})</h3><p className="text-xs" style={{ color: SUB }}>Cetak atau "Save as PDF" — setiap host satu muka surat.</p></div>
+        <div className="flex gap-2"><button onClick={() => printElement(printRef.current, `Slip Bayaran ${fmtDate(slips[0].start)} – ${fmtDate(slips[0].end)}`)} className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold text-white" style={{ background: "linear-gradient(135deg,#7C3AED,#6D28D9)" }}><Download size={15} /> Cetak / Simpan PDF</button><button onClick={onClose} className="rounded-lg p-2" style={{ color: SUB }}><X size={18} /></button></div>
+      </div>
+      <div className="no-print mb-4 flex flex-wrap gap-1.5">
+        {slips.map((d) => <a key={d.hostUid} href={d.member.phone ? wa(d) : undefined} target="_blank" rel="noreferrer" onClick={(e) => { if (!d.member.phone) e.preventDefault(); }} className="rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-white" style={{ background: d.member.phone ? "#25D366" : "#CBD5E1" }}>WhatsApp {d.member.name || d.member.email}</a>)}
+      </div>
+      <div ref={printRef}>
+        {slips.length > 1 && <SlipSummaryPage profile={profile} slips={slips} />}
+        {slips.map((d) => <SlipPage key={d.hostUid + (d.slipNo || "")} profile={profile} d={d} />)}
+      </div>
+    </Modal>
+  );
+}
+
+function BulkPayModal({ ctx, per0, onClose }) {
+  const { company, recordPayout, verifySessions, flash } = ctx;
+  const p = company.profile || {};
+  const [from, setFrom] = useState(per0.start);
+  const [to, setTo] = useState(per0.end);
+  const [sel, setSel] = useState(null);
+  const [paidAt, setPaidAt] = useState(iso(TODAY));
+  const [ref, setRef] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [slips, setSlips] = useState(null);
+  const a = from <= to ? from : to, b = from <= to ? to : from;
+  const members = Object.entries(company.members || {}).map(([uid, m]) => ({ uid, ...m })).filter((m) => m.status !== "pending").sort((x, y) => (x.name || "").localeCompare(y.name || ""));
+  const rows = members.map((m) => ({ m, c: teamCalc(company, m.uid, a, b) })).filter(({ c }) => c.payS.length + c.payA.length > 0 || c.pendingCount > 0);
+  const payableUids = rows.filter(({ c }) => c.payS.length + c.payA.length > 0).map(({ m }) => m.uid);
+  const chosen = sel || new Set(payableUids);
+  const picked = rows.filter(({ m }) => chosen.has(m.uid));
+  const pickedPay = picked.filter(({ c }) => c.payS.length + c.payA.length > 0);
+  const total = r2(pickedPay.reduce((s, { c }) => s + c.payable, 0));
+  const pending = picked.reduce((s, { c }) => s + c.pendingCount, 0);
+  const toggle = (uid) => { const n = new Set(chosen); n.has(uid) ? n.delete(uid) : n.add(uid); setSel(n); };
+  const setRange = (mode, refD) => { const r = payPeriod(p, mode, refD); setFrom(r.start); setTo(r.end); setSel(null); };
+  const quick = [["Minggu ini", "weekly", iso(TODAY)], ["Minggu lepas", "weekly", iso(addDays(TODAY, -7))], ["2 minggu ini", "biweekly", iso(TODAY)], ["2 minggu lepas", "biweekly", iso(addDays(TODAY, -14))], ["Bulan ini", "monthly", iso(TODAY)], ["Bulan lepas", "monthly", iso(new Date(TODAY.getFullYear(), TODAY.getMonth() - 1, 1))]];
+
+  function verifyPending() {
+    let n = 0;
+    picked.forEach(({ m, c }) => { const map = {}; c.rows.filter((r) => r.vstatus === "pending").forEach((r) => { map[r.id] = { status: "verified", sales: r.repSales, commission: r.repComm, note: "", hostSales: r.repSales, hostHours: r.hours }; n++; }); if (Object.keys(map).length) verifySessions(m.uid, map); });
+    flash(n ? `${n} slot disahkan ikut laporan host.` : "Tiada slot menunggu.");
+  }
+  function bankCSV() {
+    const out = [[`${p.name || ""} — Senarai Bayaran ${fmtDate(a)} – ${fmtDate(b)}`], [], ["Bil", "Nama Penerima", "Bank", "No. Akaun", "Amaun (RM)", "Rujukan", "Email", "Telefon"]];
+    pickedPay.forEach(({ m, c }, i) => { const bk = m.bank || {}; out.push([i + 1, bk.holder || m.name || "", bk.bankName || "", bk.bankAccount || "", c.payable.toFixed(2), ref || `Gaji ${fmtDateShort(a)}-${fmtDateShort(b)}`, m.email || "", m.phone || ""]); });
+    out.push([], ["", "JUMLAH", "", "", total.toFixed(2)]);
+    downloadCSV(`Senarai-Bayaran-${a}_${b}.csv`, out);
+  }
+  function draftSlips() { setSlips(pickedPay.map(({ m }) => slipData(company, m.uid, null, a, b))); }
+  async function payNow() {
+    if (!pickedPay.length) { flash("Tiada host dipilih dengan baki untuk dibayar."); return; }
+    if (!confirm(`Tanda DIBAYAR untuk ${pickedPay.length} host, jumlah ${RM(total)}?\nTempoh ${fmtDate(a)} – ${fmtDate(b)} · tarikh bayar ${fmtDate(paidAt)}${ref ? ` · ref ${ref}` : ""}.${pending ? `\n\n${pending} slot masih menunggu pengesahan dan TIDAK termasuk.` : ""}`)) return;
+    setBusy(true); const done = [];
+    try {
+      for (const { m, c } of pickedPay) { const rec = await recordPayout(m.uid, { ...buildPayout(c, { start: a, end: b }, ref), paidAt }); done.push(slipData(company, m.uid, rec)); }
+      flash(`Bayaran direkod untuk ${done.length} host.`); setSlips(done); setSel(new Set());
+    } catch (e) { console.error(e); flash(`Sebahagian gagal direkod (${done.length} berjaya).`); if (done.length) setSlips(done); }
+    setBusy(false);
+  }
+  const noBank = pickedPay.filter(({ m }) => !(m.bank && m.bank.bankAccount)).length;
+
+  return (
+    <Modal onClose={onClose} xl>
+      <div className="mb-4 flex items-center justify-between"><div><h3 className="text-base font-bold">Bayaran Pukal</h3><p className="text-xs" style={{ color: SUB }}>Pilih tempoh → semak → muat turun senarai bank → tanda dibayar & jana slip.</p></div><button onClick={onClose} className="rounded-lg p-1.5" style={{ color: SUB }}><X size={18} /></button></div>
+
+      <div className="rounded-xl border p-3" style={{ borderColor: "#E4E0F5", background: LAV }}>
+        <div className="flex flex-wrap items-end gap-3">
+          <Field label="Dari tarikh"><Input type="date" value={from} onChange={(v) => { setFrom(v); setSel(null); }} /></Field>
+          <Field label="Hingga tarikh"><Input type="date" value={to} onChange={(v) => { setTo(v); setSel(null); }} /></Field>
+          <div className="flex flex-wrap gap-1.5 pb-1">{quick.map(([t, mode, r]) => <button key={t} onClick={() => setRange(mode, r)} className="rounded-lg border bg-white px-2.5 py-1.5 text-[11px] font-bold" style={{ borderColor: "#E4E0F5", color: PURPLE }}>{t}</button>)}</div>
+        </div>
+      </div>
+
+      <div className="mt-4 overflow-x-auto rounded-xl border" style={{ borderColor: "#F1F0F6" }}>
+        <table className="w-full text-xs">
+          <thead><tr style={{ background: "#FAFAFE", color: SUB }}>
+            <th className="px-2.5 py-2 text-left"><input type="checkbox" checked={payableUids.length > 0 && payableUids.every((u) => chosen.has(u))} onChange={(e) => setSel(e.target.checked ? new Set(payableUids) : new Set())} /></th>
+            <th className="px-2.5 py-2 text-left font-semibold">Host</th><th className="px-2.5 py-2 text-left font-semibold">Bank</th><th className="px-2.5 py-2 text-right font-semibold">Slot sah</th><th className="px-2.5 py-2 text-right font-semibold">Pend. Jam</th><th className="px-2.5 py-2 text-right font-semibold">Komisen</th><th className="px-2.5 py-2 text-right font-semibold">Pelarasan</th><th className="px-2.5 py-2 text-right font-semibold">Perlu Bayar</th>
+          </tr></thead>
+          <tbody>
+            {rows.length === 0 && <tr><td colSpan={8} className="py-6 text-center" style={{ color: SUB }}>Tiada baki untuk dibayar dalam tempoh ini.</td></tr>}
+            {rows.map(({ m, c }) => {
+              const can = c.payS.length + c.payA.length > 0; const bk = m.bank || {};
+              return (
+                <tr key={m.uid} className="border-t" style={{ borderColor: "#F1F0F6", opacity: can ? 1 : 0.6 }}>
+                  <td className="px-2.5 py-2"><input type="checkbox" disabled={!can} checked={chosen.has(m.uid)} onChange={() => toggle(m.uid)} /></td>
+                  <td className="px-2.5 py-2"><p className="font-bold">{m.name || m.email}</p>{c.pendingCount > 0 && <p className="text-[10px] font-bold" style={{ color: "#B45309" }}>{c.pendingCount} slot menunggu sah</p>}</td>
+                  <td className="px-2.5 py-2">{bk.bankAccount ? <><p className="font-semibold">{bk.bankName}</p><p style={{ color: SUB }}>{bk.bankAccount}</p></> : <span className="font-semibold" style={{ color: "#B45309" }}>Tiada maklumat bank</span>}</td>
+                  <td className="px-2.5 py-2 text-right">{c.payS.length}</td>
+                  <td className="px-2.5 py-2 text-right">{RM(r2(c.payS.reduce((s, r) => s + r.hourly, 0)))}</td>
+                  <td className="px-2.5 py-2 text-right">{RM(r2(c.payS.reduce((s, r) => s + r.comm, 0)))}</td>
+                  <td className="px-2.5 py-2 text-right">{RM(r2(c.payA.reduce((s, x) => s + x.amount, 0)))}</td>
+                  <td className="px-2.5 py-2 text-right text-sm font-extrabold" style={{ color: PURPLE }}>{RM(c.payable)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {pending > 0 && <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl p-2.5 text-xs font-semibold" style={{ background: "#FFFBEB", color: "#B45309" }}><span>{pending} slot host terpilih masih menunggu pengesahan — tidak termasuk dalam bayaran.</span><button onClick={verifyPending} className="rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-white" style={{ background: "#16A34A" }}>Sahkan semua ikut laporan host</button></div>}
+      {noBank > 0 && <p className="mt-2 text-xs font-semibold" style={{ color: "#B45309" }}>{noBank} host belum isi maklumat bank (mereka perlu isi di Tetapan akaun HostIncome masing-masing).</p>}
+
+      <div className="mt-4 flex flex-wrap items-end gap-3 rounded-xl border p-3" style={{ borderColor: "#BBF7D0", background: "#F0FDF4" }}>
+        <div className="flex-1"><p className="text-xs" style={{ color: SUB }}>{pickedPay.length} host dipilih</p><p className="text-2xl font-extrabold" style={{ color: "#15803D" }}>{RM(total)}</p></div>
+        <Field label="Tarikh bayar"><Input type="date" value={paidAt} onChange={setPaidAt} /></Field>
+        <Field label="Ref bayaran"><Input value={ref} onChange={setRef} placeholder="cth: Bulk DuitNow 12/12" /></Field>
+      </div>
+      <div className="mt-3 flex flex-wrap justify-end gap-2">
+        <button disabled={!pickedPay.length} onClick={bankCSV} className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-sm font-bold disabled:opacity-40" style={{ borderColor: "#E4E0F5", color: PURPLE }}><Download size={15} /> Senarai Bank (CSV)</button>
+        <button disabled={!pickedPay.length} onClick={draftSlips} className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-sm font-bold disabled:opacity-40" style={{ borderColor: "#E4E0F5", color: PURPLE }}><FileText size={15} /> Pratonton Slip</button>
+        <button disabled={busy || !pickedPay.length} onClick={payNow} className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold text-white disabled:opacity-40" style={{ background: "#16A34A" }}><CheckCircle2 size={16} /> {busy ? "Merekod…" : `Tanda Dibayar & Jana Slip (${pickedPay.length})`}</button>
+      </div>
+      {slips && <SlipPrintModal profile={p} slips={slips} onClose={() => setSlips(null)} />}
+    </Modal>
   );
 }
