@@ -64,6 +64,21 @@
               ".write": "auth != null && ((auth.uid === $cid && root.child('hostincome/users/' + auth.uid + '/role').val() === 'brand' && root.child('hostincome/users/' + auth.uid + '/status').val() === 'active') || (auth.uid === $hostUid && (data.exists() ? !newData.exists() : (newData.child('status').val() === 'pending' && root.child('hostincome/users/' + auth.uid + '/status').val() === 'active'))))",
               "status": {
                 ".validate": "newData.val() === 'pending' || newData.val() === 'active' || newData.val() === 'removed'"
+              },
+              "bank": {
+                ".write": "auth != null && auth.uid === $hostUid && root.child('hostincome/companies/' + $cid + '/members/' + $hostUid).exists()",
+                "bankName": {
+                  ".validate": "newData.isString() && newData.val().length <= 80"
+                },
+                "bankAccount": {
+                  ".validate": "newData.isString() && newData.val().length <= 40"
+                },
+                "holder": {
+                  ".validate": "newData.isString() && newData.val().length <= 120"
+                },
+                "$other": {
+                  ".validate": false
+                }
               }
             }
           },
