@@ -3616,9 +3616,57 @@ function brandHostSlots(company, hostUid) {
     return { ...slot, id, hostUid, assigned: !!sc, sched: sc || null, req, conflict, pendingSync, vstatus: ver[id] ? ver[id].status : null, paid: paidS.has(id) };
   });
 }
+// Baca fail Excel .xlsx terus dalam browser (tanpa library): unzip + baca sheet pertama → array baris.
+function xmlDecode(s) { return String(s).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16))).replace(/&amp;/g, "&"); }
+async function readXlsxRows(buf) {
+  const u8 = new Uint8Array(buf); const dv = new DataView(buf);
+  let eocd = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error("Bukan fail Excel .xlsx yang sah.");
+  const n = dv.getUint16(eocd + 10, true); let off = dv.getUint32(eocd + 16, true); const files = {};
+  for (let k = 0; k < n && dv.getUint32(off, true) === 0x02014b50; k++) {
+    const nlen = dv.getUint16(off + 28, true), elen = dv.getUint16(off + 30, true), clen = dv.getUint16(off + 32, true);
+    files[new TextDecoder().decode(u8.subarray(off + 46, off + 46 + nlen))] = { method: dv.getUint16(off + 10, true), csize: dv.getUint32(off + 20, true), lho: dv.getUint32(off + 42, true) };
+    off += 46 + nlen + elen + clen;
+  }
+  async function read(name) {
+    const f = files[name]; if (!f) return null;
+    const start = f.lho + 30 + dv.getUint16(f.lho + 26, true) + dv.getUint16(f.lho + 28, true);
+    const data = u8.slice(start, start + f.csize);
+    if (f.method === 0) return new TextDecoder().decode(data);
+    const out = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer();
+    return new TextDecoder().decode(out);
+  }
+  let sheetPath = "xl/worksheets/sheet1.xml";
+  const wb = await read("xl/workbook.xml"), rels = await read("xl/_rels/workbook.xml.rels");
+  const rid = wb && (wb.match(/<sheet\b[^>]*\br:id="([^"]+)"/) || [])[1];
+  if (rid && rels) { const t = (rels.match(new RegExp(`<Relationship\\b[^>]*Id="${rid}"[^>]*Target="([^"]+)"`)) || rels.match(new RegExp(`<Relationship\\b[^>]*Target="([^"]+)"[^>]*Id="${rid}"`)) || [])[1]; if (t) sheetPath = t.startsWith("/") ? t.slice(1) : "xl/" + t.replace(/^\.\//, ""); }
+  const ssXml = await read("xl/sharedStrings.xml");
+  const shared = ssXml ? [...ssXml.matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => [...m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((t) => xmlDecode(t[1])).join("")) : [];
+  const sheet = await read(sheetPath); if (!sheet) throw new Error("Sheet tidak dijumpai dalam fail.");
+  const colIdx = (ref) => { const L = (ref.match(/^[A-Z]+/) || ["A"])[0]; let c = 0; for (const ch of L) c = c * 26 + (ch.charCodeAt(0) - 64); return c - 1; };
+  const rows = [];
+  for (const rm of sheet.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>|<row\b[^>]*\/>/g)) {
+    const row = []; let auto = 0;
+    for (const cm of (rm[1] || "").matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      const attrs = cm[1]; const inner = cm[2] || "";
+      const ref = (attrs.match(/\br="([A-Z]+\d+)"/) || [])[1]; const ci = ref ? colIdx(ref) : auto; auto = ci + 1;
+      const type = (attrs.match(/\bt="([^"]+)"/) || [])[1];
+      const v = (inner.match(/<v>([\s\S]*?)<\/v>/) || [])[1];
+      let val = "";
+      if (type === "s") val = shared[Number(v)] ?? "";
+      else if (type === "inlineStr") val = [...inner.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((t) => xmlDecode(t[1])).join("");
+      else if (v != null) val = xmlDecode(v);
+      while (row.length < ci) row.push("");
+      row[ci] = val;
+    }
+    rows.push(row);
+  }
+  return rows;
+}
 function parseCSV(text) {
-  text = String(text || "").replace(/^﻿/, "");
-  const head = text.split(/\r?\n/).find((l) => /tarikh|date/i.test(l)) || text.split(/\r?\n/)[0] || "";
+  text = String(text || "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n"); // Excel Mac simpan CSV dengan CR sahaja
+  const head = text.split("\n").find((l) => /tarikh|date/i.test(l)) || text.split("\n")[0] || "";
   const delim = head.split(";").length > head.split(",").length ? ";" : (head.includes("\t") && !head.includes(",") ? "\t" : ",");
   const rows = []; let row = [], cell = "", q = false;
   for (let i = 0; i < text.length; i++) {
@@ -3634,6 +3682,10 @@ function parseCSV(text) {
 }
 function parseTimeFlex(v) {
   const t = String(v || "").trim().toLowerCase().replace(/\s+/g, ""); if (!t) return null;
+  if ((/^0?\.\d+(e-?\d+)?$/.test(t) || /^\d(\.\d+)?e-\d+$/.test(t)) || (/^\d+\.\d+$/.test(t) && Number(t) >= 100)) { // Excel: masa = pecahan hari (0.4166 = 10:00); "14.30" kekal 14:30
+    const frac = Number(t) % 1; const mins = Math.round(frac * 1440) % 1440;
+    return `${pad(Math.floor(mins / 60))}:${pad(mins % 60)}`;
+  }
   let m = t.match(/^(\d{1,2})(?:[:.](\d{2}))?(?::\d{2})?(am|pm|a|p)?$/);
   if (!m) { const m2 = t.match(/^(\d{2})(\d{2})$/); if (m2) m = [t, m2[1], m2[2], undefined]; }
   if (!m) return null;
@@ -3644,6 +3696,7 @@ function parseTimeFlex(v) {
 }
 function parseDateFlex(v) {
   const t = String(v || "").trim(); let y, mo, d, mm;
+  if (/^\d{5}(\.\d+)?$/.test(t)) { const dt = new Date(Date.UTC(1899, 11, 30) + Math.floor(Number(t)) * 86400000); return `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())}`; } // Excel: nombor siri tarikh
   if ((mm = t.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/))) { y = +mm[1]; mo = +mm[2]; d = +mm[3]; }
   else if ((mm = t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/))) { d = +mm[1]; mo = +mm[2]; y = +mm[3]; if (y < 100) y += 2000; }
   else return null;
@@ -3652,20 +3705,21 @@ function parseDateFlex(v) {
   return iso(dt);
 }
 // Baca CSV jadual → baris dengan status OK / ralat. existingFor(uid) = slot sedia ada host itu.
-function parseScheduleCSV(text, members, existingFor) {
-  const rows = parseCSV(text);
+function parseScheduleCSV(text, members, existingFor) { return parseScheduleRows(parseCSV(text), members, existingFor); }
+function parseScheduleRows(rows, members, existingFor) {
   const hi = rows.findIndex((r) => r.some((c) => /^(tarikh|date)$/i.test(String(c).trim())));
   const header = hi >= 0 ? rows[hi].map((c) => String(c).trim().toLowerCase()) : ["tarikh", "hari", "email host", "nama host", "mula", "tamat", "nota"];
   const col = (...keys) => header.findIndex((h) => keys.some((k) => h.includes(k)));
   const cDate = col("tarikh", "date"), cEmail = col("email"), cName = col("nama", "name"), cStart = col("mula", "start"), cEnd = col("tamat", "end"), cNote = col("nota", "note");
   const byEmail = {}, byName = {};
   members.forEach((m) => { if (m.email) byEmail[String(m.email).toLowerCase()] = m; if (m.name) byName[String(m.name).trim().toLowerCase()] = m; });
-  const placed = {}; const out = [];
+  const placed = {}; const out = []; let dataRows = 0, emptyTime = 0;
   rows.slice(hi >= 0 ? hi + 1 : 0).forEach((r, i) => {
     const get = (c) => (c >= 0 && r[c] != null ? String(r[c]).trim() : "");
     if (!r.length || r.every((c) => !String(c).trim()) || get(0).startsWith("#")) return;
+    dataRows++;
     const rawS = get(cStart), rawE = get(cEnd);
-    if (!rawS && !rawE) return; // baris kosong template
+    if (!rawS && !rawE) { emptyTime++; return; } // baris kosong template
     const line = (hi >= 0 ? hi + 2 : 1) + i;
     const host = byEmail[get(cEmail).toLowerCase()] || byName[get(cName).toLowerCase()];
     const date = parseDateFlex(get(cDate)), start = parseTimeFlex(rawS), end = parseTimeFlex(rawE);
@@ -3684,6 +3738,7 @@ function parseScheduleCSV(text, members, existingFor) {
     if (!err) (placed[host.uid] ||= []).push({ id: "f" + line, date, start, end });
     out.push({ ...item, err });
   });
+  out.meta = { headerFound: hi >= 0, dataRows, emptyTime, totalRows: rows.length };
   return out;
 }
 function teamMembersActive(company) {
@@ -3914,13 +3969,21 @@ function BulkScheduleModal({ ctx, members, weekStartStr, onClose }) {
     for (let i = 0; i < 7; i++) { const d = addDays(parseISO(weekStartStr), i); members.forEach((m) => out.push([iso(d), DAYS_MS[d.getDay()], m.email || "", m.name || "", "", "", ""])); }
     downloadCSV(`Template-Jadual-${weekStartStr}.csv`, out);
   }
-  function onFile(e) {
+  async function onFile(e) {
     const file = e.target.files && e.target.files[0]; if (!file) return;
-    setFileName(file.name);
-    const rd = new FileReader();
-    rd.onload = () => { try { setRows(parseScheduleCSV(rd.result, members, (uid) => brandHostSlots(company, uid))); } catch (er) { console.error(er); flash("Fail tidak dapat dibaca. Pastikan format CSV."); } };
-    rd.readAsText(file); e.target.value = "";
+    e.target.value = ""; setFileName(file.name); setRows(null);
+    const name = file.name.toLowerCase(); const exist = (uid) => brandHostSlots(company, uid);
+    try {
+      if (name.endsWith(".xlsx")) setRows(parseScheduleRows(await readXlsxRows(await file.arrayBuffer()), members, exist));
+      else if (name.endsWith(".numbers") || name.endsWith(".xls")) flash("Format ini tidak disokong. Simpan / Export sebagai Excel (.xlsx) atau CSV.");
+      else setRows(parseScheduleCSV(await file.text(), members, exist));
+    } catch (er) { console.error(er); flash(er.message || "Fail tidak dapat dibaca. Guna .xlsx atau .csv."); }
   }
+  const meta = (rows && rows.meta) || {};
+  const emptyMsg = !rows ? "" : !meta.headerFound ? "Lajur \"Tarikh\" tidak dijumpai. Guna template asal (jangan padam baris tajuk Tarikh, Hari, Email Host…)."
+    : meta.dataRows === 0 ? "Fail tiada baris data di bawah tajuk."
+    : meta.emptyTime === meta.dataRows ? `Fail ada ${meta.dataRows} baris, tetapi lajur Mula & Tamat semuanya kosong. Isi masa dahulu, simpan, kemudian upload semula.`
+    : "Tiada baris bermasa dijumpai dalam fail.";
   const ok = (rows || []).filter((r) => !r.err), bad = (rows || []).filter((r) => r.err);
   async function doImport() {
     if (!ok.length) return;
@@ -3941,9 +4004,9 @@ function BulkScheduleModal({ ctx, members, weekStartStr, onClose }) {
         </div>
         <div className="rounded-xl border p-4" style={{ borderColor: "#EEF0F4" }}>
           <p className="text-sm font-bold">2. Upload fail yang diisi</p>
-          <p className="mt-1 text-xs" style={{ color: SUB }}>Simpan sebagai <b>CSV</b> (Excel: File → Save As → CSV UTF-8). Tarikh format 2026-12-07 atau 7/12/2026.</p>
-          <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={onFile} />
-          <button onClick={() => fileRef.current && fileRef.current.click()} className="mt-3 inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold" style={{ borderColor: "#E4E0F5", color: PURPLE }}><Upload size={14} /> Pilih fail CSV</button>
+          <p className="mt-1 text-xs" style={{ color: SUB }}>Upload terus fail <b>Excel (.xlsx)</b> atau <b>CSV</b>. Google Sheets: File → Download → .xlsx. Numbers (Mac): File → Export To → Excel.</p>
+          <input ref={fileRef} type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={onFile} />
+          <button onClick={() => fileRef.current && fileRef.current.click()} className="mt-3 inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold" style={{ borderColor: "#E4E0F5", color: PURPLE }}><Upload size={14} /> Pilih fail (.xlsx / .csv)</button>
           {fileName && <p className="mt-1 truncate text-[11px]" style={{ color: SUB }}>{fileName}</p>}
         </div>
       </div>
@@ -3953,7 +4016,7 @@ function BulkScheduleModal({ ctx, members, weekStartStr, onClose }) {
           <div className="mt-2 max-h-72 overflow-auto rounded-xl border" style={{ borderColor: "#F1F0F6" }}>
             <table className="w-full text-xs">
               <thead><tr style={{ background: "#FAFAFE", color: SUB }}><th className="px-2.5 py-2 text-left">Baris</th><th className="px-2.5 py-2 text-left">Host</th><th className="px-2.5 py-2 text-left">Tarikh</th><th className="px-2.5 py-2 text-left">Masa</th><th className="px-2.5 py-2 text-left">Status</th></tr></thead>
-              <tbody>{rows.length === 0 ? <tr><td colSpan={5} className="py-4 text-center" style={{ color: SUB }}>Tiada baris bermasa dijumpai dalam fail.</td></tr> : rows.map((r) => (
+              <tbody>{rows.length === 0 ? <tr><td colSpan={5} className="px-4 py-4 text-center font-semibold" style={{ color: "#B45309" }}>{emptyMsg}</td></tr> : rows.map((r) => (
                 <tr key={r.line} className="border-t" style={{ borderColor: "#F1F0F6", background: r.err ? "#FEF2F2" : "#fff" }}>
                   <td className="px-2.5 py-1.5">{r.line}</td><td className="px-2.5 py-1.5">{r.hostLabel}</td><td className="px-2.5 py-1.5">{r.date ? fmtDateShort(r.date) : r.raw.date}</td><td className="px-2.5 py-1.5">{r.start && r.end ? `${r.start}–${r.end}` : `${r.raw.start}–${r.raw.end}`}</td>
                   <td className="px-2.5 py-1.5 font-semibold" style={{ color: r.err ? "#DC2626" : "#15803D" }}>{r.err || "OK"}</td>
