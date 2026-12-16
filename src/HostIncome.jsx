@@ -1227,7 +1227,7 @@ const FB_ROOT = "hostincome";
 const ADMIN_EMAILS = [];
 // Maklumat pembayaran (EDIT ikut anda). whatsapp: nombor tanpa '+' atau '0' awalan negara, cth Malaysia "60123456789".
 // Versi app — dipapar di menu tepi & skrin login. Jika label ini tak berubah selepas deploy, app lama masih berjalan.
-const APP_VERSION = "2026.12.16 · Team + Bayaran Pukal";
+const APP_VERSION = "2026.12.16b · Pilih slot & Jana Slip";
 const PAY_CONFIG = {
   whatsapp: "60123456789",
   bankName: "Maybank",
@@ -3204,6 +3204,15 @@ function TeamHostModal({ ctx, hostUid, per, onClose }) {
   const [busy, setBusy] = useState(false);
   const [termsOpen, setTermsOpen] = useState(false);
   const [slips, setSlips] = useState(null);
+  const [unpick, setUnpick] = useState(() => new Set());   // slot yang TIDAK ditanda untuk bayaran
+  const [unpickA, setUnpickA] = useState(() => new Set());  // pelarasan yang TIDAK ditanda
+  const [paidAt, setPaidAt] = useState(iso(TODAY));
+  const selS = c.payS.filter((r) => !unpick.has(r.id));
+  const selA = c.payA.filter((a) => !unpickA.has(a.id));
+  const selTotal = r2(selS.reduce((t, r) => t + r.total, 0) + selA.reduce((t, a) => t + a.amount, 0));
+  const nSel = selS.length + selA.length;
+  const flip = (set, setter, id) => { const n = new Set(set); n.has(id) ? n.delete(id) : n.add(id); setter(n); };
+  const allOn = c.payS.length > 0 && c.payS.every((r) => !unpick.has(r.id));
   const waNum = m.phone ? String(m.phone).replace(/[^0-9]/g, "").replace(/^0/, "60") : "";
 
   const getD = (r) => draft[r.id] || { sales: String(r.repSales), commission: String(r.repComm), note: "" };
@@ -3215,10 +3224,17 @@ function TeamHostModal({ ctx, hostUid, per, onClose }) {
     const pend = c.rows.filter((r) => r.vstatus === "pending"); if (!pend.length) return;
     const map = {}; pend.forEach((r) => { map[r.id] = vRec(r, "verified"); }); verifySessions(hostUid, map); setDraft({}); flash(`${pend.length} slot disahkan.`);
   }
+  function draftSlip() {
+    if (!nSel) { flash("Tanda sekurang-kurangnya satu slot disahkan / pelarasan."); return; }
+    setSlips([slipData(company, hostUid, { start: per.start, end: per.end, sessionIds: selS.map((r) => r.id), adjIds: selA.map((a) => a.id), draft: true })]);
+  }
   async function pay() {
-    if (c.payS.length + c.payA.length === 0) { flash("Tiada item untuk dibayar."); return; }
-    if (!confirm(`Tanda DIBAYAR ${RM(c.payable)} kepada ${m.name || m.email}?`)) return;
-    setBusy(true); try { const rec = await recordPayout(hostUid, buildPayout(c, per, payRef)); setPayRef(""); flash("Bayaran direkodkan."); setSlips([slipData(company, hostUid, rec)]); } catch (e) { console.error(e); flash("Gagal rekod bayaran."); } setBusy(false);
+    if (!nSel) { flash("Tanda sekurang-kurangnya satu slot disahkan / pelarasan."); return; }
+    if (!confirm(`Tanda DIBAYAR ${RM(selTotal)} kepada ${m.name || m.email}?\n${selS.length} slot${selA.length ? ` + ${selA.length} pelarasan` : ""} · tarikh bayar ${fmtDate(paidAt)}${payRef ? ` · ref ${payRef}` : ""}`)) return;
+    setBusy(true);
+    try { const rec = await recordPayout(hostUid, { ...buildPayout({ ...c, payS: selS, payA: selA, payable: selTotal }, per, payRef), paidAt }); setPayRef(""); setUnpick(new Set()); setUnpickA(new Set()); flash("Bayaran direkodkan."); setSlips([slipData(company, hostUid, rec)]); }
+    catch (e) { console.error(e); flash("Gagal rekod bayaran."); }
+    setBusy(false);
   }
   const inp = "w-24 rounded-lg border px-2 py-1 text-right text-xs font-semibold outline-none";
 
@@ -3249,14 +3265,15 @@ function TeamHostModal({ ctx, hostUid, per, onClose }) {
       </div>
       <div className="mt-2 overflow-x-auto rounded-xl border" style={{ borderColor: "#F1F0F6" }}>
         <table className="w-full text-xs">
-          <thead><tr style={{ background: "#FAFAFE", color: SUB }}><th className="px-2.5 py-2 text-left font-semibold">Tarikh / Masa</th><th className="px-2.5 py-2 text-right font-semibold">Jam × Rate</th><th className="px-2.5 py-2 text-right font-semibold">Sales Dilapor</th><th className="px-2.5 py-2 text-right font-semibold">Sales Sah</th><th className="px-2.5 py-2 text-right font-semibold">Komisen</th><th className="px-2.5 py-2 text-right font-semibold">Jumlah</th><th className="px-2.5 py-2 text-left font-semibold">Status</th></tr></thead>
+          <thead><tr style={{ background: "#FAFAFE", color: SUB }}><th className="w-8 px-2.5 py-2 text-left" title="Pilih untuk bayaran"><input type="checkbox" disabled={!c.payS.length} checked={allOn} onChange={(e) => setUnpick(e.target.checked ? new Set() : new Set(c.payS.map((r) => r.id)))} /></th><th className="px-2.5 py-2 text-left font-semibold">Tarikh / Masa</th><th className="px-2.5 py-2 text-right font-semibold">Jam × Rate</th><th className="px-2.5 py-2 text-right font-semibold">Sales Dilapor</th><th className="px-2.5 py-2 text-right font-semibold">Sales Sah</th><th className="px-2.5 py-2 text-right font-semibold">Komisen</th><th className="px-2.5 py-2 text-right font-semibold">Jumlah</th><th className="px-2.5 py-2 text-left font-semibold">Status</th></tr></thead>
           <tbody>
-            {c.rows.length === 0 && <tr><td colSpan={7} className="py-6 text-center" style={{ color: SUB }}>Tiada slot Selesai dalam tempoh ini.</td></tr>}
+            {c.rows.length === 0 && <tr><td colSpan={8} className="py-6 text-center" style={{ color: SUB }}>Tiada slot Selesai dalam tempoh ini.</td></tr>}
             {c.rows.map((r) => {
               const d = getD(r); const editable = r.vstatus === "pending" && !r.paid;
               const preview = editable ? r2(r.hourly + Number(d.commission || 0)) : r.total;
               return (
-                <tr key={r.id} className="border-t align-top" style={{ borderColor: "#F1F0F6", background: r.paid ? "#F8FAFC" : "#fff" }}>
+                <tr key={r.id} className="border-t align-top" style={{ borderColor: "#F1F0F6", background: r.paid ? "#F8FAFC" : (r.vstatus === "verified" && !unpick.has(r.id)) ? "#F0FDF4" : "#fff" }}>
+                  <td className="px-2.5 py-2.5">{r.paid ? <CheckCircle2 size={14} style={{ color: "#1D4ED8" }} /> : <input type="checkbox" disabled={r.vstatus !== "verified"} title={r.vstatus !== "verified" ? "Sahkan slot dahulu untuk dibayar" : "Pilih untuk bayaran"} checked={r.vstatus === "verified" && !unpick.has(r.id)} onChange={() => flip(unpick, setUnpick, r.id)} />}</td>
                   <td className="px-2.5 py-2"><p className="font-semibold">{fmtDateShort(r.date)}{r.probation && <span className="ml-1 rounded px-1 text-[9px] font-bold" style={{ background: "#FEF3C7", color: "#B45309" }}>Percubaan</span>}</p><p style={{ color: SUB }}>{fmtTimeShort(r.start)}–{fmtTimeShort(r.end)}</p>{r.note && <p className="max-w-[160px] truncate" style={{ color: SUB }} title={r.note}>📝 {r.note}</p>}</td>
                   <td className="px-2.5 py-2 text-right">{H(r.hours)} × {RM(r.rate)}<br /><b>{RM(r.hourly)}</b></td>
                   <td className="px-2.5 py-2 text-right">{RM(r.repSales)}<br /><span style={{ color: SUB }}>kom. {RM(r.repComm)}</span></td>
@@ -3289,7 +3306,7 @@ function TeamHostModal({ ctx, hostUid, per, onClose }) {
           <div className="mb-3 flex flex-col gap-1.5">
             {c.adjs.map((a) => (
               <div key={a.id} className="flex items-center justify-between gap-2 rounded-lg border p-2 text-xs" style={{ borderColor: "#F1F0F6" }}>
-                <span>{fmtDateShort(a.date)} · <b style={{ color: a.amount < 0 ? "#DC2626" : "#15803D" }}>{a.amount > 0 ? "+" : ""}{RM(a.amount)}</b>{a.note ? ` · ${a.note}` : ""}</span>
+                <span className="flex items-center gap-2">{!a.paid && <input type="checkbox" title="Pilih untuk bayaran" checked={!unpickA.has(a.id)} onChange={() => flip(unpickA, setUnpickA, a.id)} />}<span>{fmtDateShort(a.date)} · <b style={{ color: a.amount < 0 ? "#DC2626" : "#15803D" }}>{a.amount > 0 ? "+" : ""}{RM(a.amount)}</b>{a.note ? ` · ${a.note}` : ""}</span></span>
                 {a.paid ? <Pill tone="blue">Dibayar</Pill> : <button onClick={() => deleteAdjustment(hostUid, a.id)} className="rounded border p-1" style={{ borderColor: "#FECACA" }}><Trash2 size={12} style={{ color: "#DC2626" }} /></button>}
               </div>
             ))}
@@ -3302,14 +3319,6 @@ function TeamHostModal({ ctx, hostUid, per, onClose }) {
           <button onClick={() => { if (!adj.amount || !Number(adj.amount)) { flash("Isi amaun pelarasan."); return; } addAdjustment(hostUid, adj); setAdj({ ...adj, amount: "", note: "" }); }} className="rounded-xl px-4 py-2.5 text-sm font-bold text-white" style={{ background: PURPLE }}>Tambah</button>
         </div>
         {(adj.date < per.start || adj.date > per.end) && <p className="mt-1 text-[11px]" style={{ color: "#B45309" }}>Tarikh di luar tempoh dipaparkan — pelarasan akan masuk ke tempoh tarikh tersebut.</p>}
-      </div>
-
-      <div className="mt-4 rounded-xl border p-3" style={{ borderColor: "#BBF7D0", background: "#F0FDF4" }}>
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="flex-1"><p className="text-xs" style={{ color: SUB }}>Perlu dibayar ({c.payS.length} slot disahkan + {c.payA.length} pelarasan)</p><p className="text-2xl font-extrabold" style={{ color: "#15803D" }}>{RM(c.payable)}</p>{c.pendingCount > 0 && <p className="text-[11px] font-semibold" style={{ color: "#B45309" }}>{c.pendingCount} slot masih menunggu pengesahan — tidak termasuk.</p>}</div>
-          <div><p className="mb-1 text-xs font-bold" style={{ color: SUB }}>Ref bayaran</p><input value={payRef} onChange={(e) => setPayRef(e.target.value)} placeholder="cth: DuitNow 12/12" className="w-40 rounded-xl border px-3 py-2.5 text-sm outline-none" style={{ borderColor: "#86EFAC" }} /></div>
-          <button disabled={busy || c.payS.length + c.payA.length === 0} onClick={pay} className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold text-white disabled:opacity-40" style={{ background: "#16A34A" }}><CheckCircle2 size={15} /> Tanda Dibayar</button>
-        </div>
       </div>
 
       {c.payouts.length > 0 && (
@@ -3325,6 +3334,21 @@ function TeamHostModal({ ctx, hostUid, per, onClose }) {
           </div>
         </div>
       )}
+      <div className="sticky bottom-0 z-10 -mx-2 mt-4 rounded-2xl border p-3" style={{ borderColor: "#86EFAC", background: "#F0FDF4", boxShadow: "0 -8px 24px rgba(15,23,42,0.08)" }}>
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="min-w-[220px] flex-1">
+            <p className="text-xs" style={{ color: SUB }}>Dipilih: <b>{selS.length} slot</b>{c.payA.length ? <> + <b>{selA.length} pelarasan</b></> : null}{c.payS.length + c.payA.length > nSel ? ` (daripada ${c.payS.length + c.payA.length})` : ""}</p>
+            <p className="text-2xl font-extrabold" style={{ color: "#15803D" }}>{RM(selTotal)}</p>
+            {c.pendingCount > 0 && <p className="text-[11px] font-semibold" style={{ color: "#B45309" }}>{c.pendingCount} slot menunggu pengesahan — tak boleh dipilih.</p>}
+          </div>
+          <div><p className="mb-1 text-xs font-bold" style={{ color: SUB }}>Tarikh bayar</p><input type="date" value={paidAt} onChange={(e) => setPaidAt(e.target.value)} className="rounded-xl border px-3 py-2.5 text-sm outline-none" style={{ borderColor: "#86EFAC" }} /></div>
+          <div><p className="mb-1 text-xs font-bold" style={{ color: SUB }}>Ref bayaran</p><input value={payRef} onChange={(e) => setPayRef(e.target.value)} placeholder="cth: DuitNow 12/12" className="w-36 rounded-xl border px-3 py-2.5 text-sm outline-none" style={{ borderColor: "#86EFAC" }} /></div>
+          <div className="ml-auto flex gap-2">
+            <button disabled={!nSel} onClick={draftSlip} className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border bg-white px-3.5 py-2.5 text-sm font-bold disabled:opacity-40" style={{ borderColor: "#C4B5FD", color: PURPLE }}><FileText size={15} /> Jana Slip / Invois</button>
+            <button disabled={busy || !nSel} onClick={pay} className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-bold text-white disabled:opacity-40" style={{ background: "#16A34A" }}><CheckCircle2 size={15} /> {busy ? "Merekod…" : "Tanda Dibayar"}</button>
+          </div>
+        </div>
+      </div>
       {termsOpen && <HostTermsModal ctx={ctx} hostUid={hostUid} onClose={() => setTermsOpen(false)} />}
       {slips && <SlipPrintModal profile={p} slips={slips} onClose={() => setSlips(null)} />}
     </Modal>
@@ -4096,8 +4120,8 @@ function slipData(company, hostUid, payout, start, end) {
   return {
     hostUid, member: ((company && company.members) || {})[hostUid] || {}, rows, adjs, start, end,
     hours: sum(rows, (r) => r.hours), hourly: sum(rows, (r) => r.hourly), commission: sum(rows, (r) => r.comm), adjustment: sum(adjs, (a) => a.amount),
-    total: payout && payout.total != null ? r2(payout.total) : computed,
-    paid: !!payout, slipNo: (payout && payout.slipNo) || "", paidAt: payout && payout.paidAt, ref: (payout && payout.ref) || "",
+    total: payout && !payout.draft && payout.total != null ? r2(payout.total) : computed,
+    paid: !!payout && !payout.draft, slipNo: (payout && payout.slipNo) || "", paidAt: payout && payout.paidAt, ref: (payout && payout.ref) || "",
   };
 }
 function SlipPage({ profile, d }) {
