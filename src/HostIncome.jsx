@@ -1227,7 +1227,7 @@ const FB_ROOT = "hostincome";
 const ADMIN_EMAILS = [];
 // Maklumat pembayaran (EDIT ikut anda). whatsapp: nombor tanpa '+' atau '0' awalan negara, cth Malaysia "60123456789".
 // Versi app — dipapar di menu tepi & skrin login. Jika label ini tak berubah selepas deploy, app lama masih berjalan.
-const APP_VERSION = "2026.12.16b · Pilih slot & Jana Slip";
+const APP_VERSION = "2026.12.16c · Fix cetak slip";
 const PAY_CONFIG = {
   whatsapp: "60123456789",
   bankName: "Maybank",
@@ -4195,13 +4195,18 @@ function SlipSummaryPage({ profile, slips }) {
 }
 // Cetak elemen dalam dokumen berasingan (iframe) — sokong banyak muka surat (satu slip satu muka surat).
 function buildPrintHTML(el, title) {
-  const styles = [...document.querySelectorAll('style, link[rel="stylesheet"]')].map((n) => (n.tagName === "LINK" ? `<link rel="stylesheet" href="${n.href}">` : n.outerHTML)).join("");
+  // Salin CSS app (Tailwind dll) KECUALI peraturan cetak invois (ia sembunyikan semua selain #invoice-print → slip kosong).
+  const styles = [...document.querySelectorAll('style, link[rel="stylesheet"]')]
+    .filter((n) => !(n.tagName === "STYLE" && /invoice-print|visibility:\s*hidden/.test(n.textContent || "")))
+    .map((n) => (n.tagName === "LINK" ? `<link rel="stylesheet" href="${n.href}">` : n.outerHTML)).join("");
   return `<!doctype html><html><head><meta charset="utf-8"><title>${title || "Slip"}</title>${styles}<style>
     @page { size: A4; margin: 12mm; }
     html, body { background: #fff !important; margin: 0; font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
     .slip-page { break-after: page; page-break-after: always; border: none !important; box-shadow: none !important; margin: 0 !important; border-radius: 0 !important; padding: 0 !important; }
     .slip-page:last-child { break-after: auto; page-break-after: auto; }
     * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    @media print { body, body * { visibility: visible !important; } }
+    @keyframes pop { from { opacity: 1 } to { opacity: 1 } }
   </style></head><body>${el.innerHTML}</body></html>`;
 }
 function printElement(el, title) {
@@ -4209,12 +4214,15 @@ function printElement(el, title) {
   const old = document.getElementById("hi-print-frame"); if (old) old.remove();
   const f = document.createElement("iframe");
   f.id = "hi-print-frame"; f.setAttribute("aria-hidden", "true");
-  Object.assign(f.style, { position: "fixed", right: "0", bottom: "0", width: "0", height: "0", border: "0", visibility: "hidden" });
+  Object.assign(f.style, { position: "fixed", left: "-10000px", top: "0", width: "820px", height: "1100px", border: "0" });
   document.body.appendChild(f);
   const d = f.contentWindow.document; d.open(); d.write(buildPrintHTML(el, title)); d.close();
   const go = () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { window.print(); } };
-  // tunggu CSS dimuat (link stylesheet dalam build production)
-  setTimeout(go, 600);
+  // tunggu CSS (link stylesheet) & imej (logo) dimuat sebelum cetak
+  const fd = f.contentWindow.document;
+  const waits = [...fd.querySelectorAll('link[rel="stylesheet"]')].map((l) => (l.sheet ? Promise.resolve() : new Promise((r) => { l.onload = r; l.onerror = r; })))
+    .concat([...fd.images].map((im) => (im.complete ? Promise.resolve() : new Promise((r) => { im.onload = r; im.onerror = r; }))));
+  Promise.race([Promise.all(waits), new Promise((r) => setTimeout(r, 2500))]).then(() => setTimeout(go, 150));
 }
 function SlipPrintModal({ profile, slips, onClose }) {
   const printRef = useRef(null);
