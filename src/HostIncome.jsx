@@ -1229,7 +1229,7 @@ const FB_ROOT = "hostincome";
 const ADMIN_EMAILS = [];
 // Maklumat pembayaran (EDIT ikut anda). whatsapp: nombor tanpa '+' atau '0' awalan negara, cth Malaysia "60123456789".
 // Versi app — dipapar di menu tepi & skrin login. Jika label ini tak berubah selepas deploy, app lama masih berjalan.
-const APP_VERSION = "2026.12.21b · Staff / PIC";
+const APP_VERSION = "2026.12.21c · Staff / PIC (fix akses)";
 const PAY_CONFIG = {
   whatsapp: "60123456789",
   bankName: "Maybank",
@@ -1450,8 +1450,13 @@ export default function HostIncome() {
   // --- Akaun Brand: syarikat di mana saya didaftarkan sebagai staff / PIC (ikut email)
   useEffect(() => {
     if (!USE_FB || !authUser || !profile || !isBrand || profile.status !== "active" || !fb.current || !authUser.emailVerified || !authUser.email) { setStaffOf(profile && isBrand ? null : {}); return; }
-    const off = fb.current.onValue(cref(`staffIndex/${emailKey(authUser.email)}`), (s) => setStaffOf(s.val() || {}), () => setStaffOf({}));
-    return () => off && off();
+    // Paksa token baru dahulu: token lama (sebelum email disahkan) masih bawa email_verified=false → rules staff menolak.
+    let off = null, cancelled = false;
+    Promise.resolve(authUser.getIdToken ? authUser.getIdToken(true) : null).catch(() => {}).then(() => {
+      if (cancelled) return;
+      off = fb.current.onValue(cref(`staffIndex/${emailKey(authUser.email)}`), (s) => setStaffOf(s.val() || {}), (e) => { console.error("Akses staff ditolak:", e); setStaffOf({}); });
+    });
+    return () => { cancelled = true; off && off(); };
   }, [authUser, isBrand, profile?.status]);
   const staffCids = Object.keys(staffOf || {});
   const activeCid = !authUser ? null : (activeCidPick && (activeCidPick === authUser.uid || staffCids.includes(activeCidPick))) ? activeCidPick : (staffCids.length ? staffCids[0] : authUser.uid);
@@ -3175,7 +3180,7 @@ function TeamPage({ ctx }) {
   if (company === null) return <><PageHead title="Team & Gaji" /><Panel><p className="py-8 text-center text-sm" style={{ color: SUB }}>Memuatkan data team…</p></Panel></>;
   if (!p) return (
     <><PageHead title="Team & Gaji" subtitle="Laporan & gaji semua host dalam team anda." />
-      <Panel><div className="py-8 text-center"><p className="text-sm font-bold">Sediakan profil syarikat dahulu</p><p className="mt-1 text-xs" style={{ color: SUB }}>Tetapkan nama, kod syarikat, kitaran gaji, rate & komisen. Host akan guna kod tersebut untuk sertai team.</p><div className="mt-4"><PrimaryBtn Icon={Building2} onClick={() => setPage("team-tetapan")}>Tetapan Syarikat</PrimaryBtn></div></div></Panel></>
+      <Panel><div className="py-8 text-center"><p className="text-sm font-bold">Sediakan profil syarikat dahulu</p><p className="mt-1 text-xs" style={{ color: SUB }}>Tetapkan nama, kod syarikat, kitaran gaji, rate & komisen. Host akan guna kod tersebut untuk sertai team.</p><p className="mx-auto mt-3 max-w-md rounded-xl p-3 text-xs" style={{ background: LAV, color: "#475569" }}>Anda <b>staff / PIC</b> syarikat lain? Minta pemilik syarikat tambah email ini di panel Staff: <b>{(ctx.profile && ctx.profile.email) || ""}</b>. Kemudian <b>log keluar & log masuk semula</b>.</p><div className="mt-4"><PrimaryBtn Icon={Building2} onClick={() => setPage("team-tetapan")}>Tetapan Syarikat</PrimaryBtn></div></div></Panel></>
   );
 
   const M = mode || p.payCycle || "weekly";
