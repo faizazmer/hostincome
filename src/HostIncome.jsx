@@ -1229,7 +1229,7 @@ const FB_ROOT = "hostincome";
 const ADMIN_EMAILS = [];
 // Maklumat pembayaran (EDIT ikut anda). whatsapp: nombor tanpa '+' atau '0' awalan negara, cth Malaysia "60123456789".
 // Versi app — dipapar di menu tepi & skrin login. Jika label ini tak berubah selepas deploy, app lama masih berjalan.
-const APP_VERSION = "2026.12.21c · Staff / PIC (fix akses)";
+const APP_VERSION = "2026.12.21d · Undo laporan live";
 const PAY_CONFIG = {
   whatsapp: "60123456789",
   bankName: "Maybank",
@@ -1671,6 +1671,7 @@ export default function HostIncome() {
   function reportLive(hostUid, items) {
     const patch = {}; const at = new Date().toISOString();
     items.forEach((it) => {
+      if (!it.status) { patch[`liveReport/${hostUid}/${it.id}`] = null; patch[`verify/${hostUid}/${it.id}`] = null; return; } // undo: buang laporan syarikat
       const done = it.status === "Selesai";
       patch[`liveReport/${hostUid}/${it.id}`] = { status: it.status, sales: done ? Number(it.sales || 0) : 0, commission: done ? r2(it.commission) : 0, at };
       patch[`verify/${hostUid}/${it.id}`] = done ? { status: "verified", sales: Number(it.sales || 0), commission: r2(it.commission), note: "Dilapor oleh syarikat", hostSales: Number(it.sales || 0), hostHours: Number(it.hours || 0), at: iso(new Date()) } : null;
@@ -3703,9 +3704,11 @@ function planReportSync(team, sessions, effBrands, uid) {
         if (s.reportAt === r.at) return;
         const done = r.status === "Selesai"; const rate = rateForDate(b, s.date);
         const commission = done ? r2(r.commission) : 0; const sales = done ? Number(r.sales || 0) : 0;
-        patch[path] = { ...s, status: done ? "Selesai" : "Belum Live", missed: r.status === "Tidak Live", sales, commission, rate, income: done ? r2(s.hours * rate + commission) : 0, reportAt: r.at, reportedBy: "syarikat" };
-      } else if (s.reportAt) { // brand padam laporan → kembali Belum Live
-        patch[path] = { ...s, status: "Belum Live", missed: false, sales: 0, commission: 0, income: 0, reportAt: null, reportedBy: null };
+        const preReport = s.preReport || { status: s.status || "Belum Live", sales: Number(s.sales || 0), commission: Number(s.commission || 0), income: Number(s.income || 0) };
+        patch[path] = { ...s, status: done ? "Selesai" : "Belum Live", missed: r.status === "Tidak Live", sales, commission, rate, income: done ? r2(s.hours * rate + commission) : 0, reportAt: r.at, reportedBy: "syarikat", preReport };
+      } else if (s.reportAt) { // brand padam laporan (undo) → pulihkan laporan asal host
+        const o = s.preReport || { status: "Belum Live", sales: 0, commission: 0, income: 0 };
+        patch[path] = { ...s, status: o.status, missed: false, sales: Number(o.sales || 0), commission: Number(o.commission || 0), income: Number(o.income || 0), reportAt: null, reportedBy: null, preReport: null };
       }
     });
   });
@@ -4533,7 +4536,7 @@ function TeamDailyReport({ ctx, slots, colorOf }) {
                     <td className="px-2.5 py-2 text-right"><input type="number" min="0" disabled={lock || !done} value={done ? r.d.sales : ""} placeholder={done ? "0" : "—"} onChange={(e) => set(r, { sales: e.target.value })} className={inp} style={{ borderColor: "#E4E0F5" }} /></td>
                     <td className="px-2.5 py-2 text-right">{done && r.L.manual ? <input type="number" min="0" disabled={lock} value={r.d.commission} onChange={(e) => set(r, { commission: e.target.value })} className={inp} style={{ borderColor: "#E4E0F5" }} /> : <span className="font-semibold">{done ? RM(r.c.comm) : "—"}</span>}</td>
                     <td className="px-2.5 py-2 text-right font-extrabold" style={{ color: done ? PURPLE : SUB }}>{done ? RM(r.c.total) : "RM0.00"}</td>
-                    <td className="px-2.5 py-2 text-[11px] font-bold">{lock ? <span style={{ color: "#1D4ED8" }}>Dibayar 🔒</span> : r.dirty ? <span style={{ color: "#B45309" }}>Belum disimpan</span> : r.x.reported ? <span style={{ color: "#15803D" }}>Dilapor syarikat ✓</span> : r.x.vstatus === "verified" ? <span style={{ color: "#15803D" }}>Disahkan</span> : r.x.status === "Selesai" ? <span style={{ color: SUB }}>Dilapor host</span> : <span style={{ color: SUB }}>—</span>}</td>
+                    <td className="px-2.5 py-2 text-[11px] font-bold">{lock ? <span style={{ color: "#1D4ED8" }}>Dibayar 🔒</span> : r.dirty ? <span style={{ color: "#B45309" }}>Belum disimpan</span> : r.x.reported ? <span className="inline-flex items-center gap-1.5" style={{ color: "#15803D" }}>Dilapor syarikat ✓<button onClick={async () => { if (!confirm(`Padam laporan syarikat untuk ${r.x.hostName} ${fmtTimeShort(r.x.start)}–${fmtTimeShort(r.x.end)}? Kembali kepada laporan host.`)) return; try { await reportLive(r.x.hostUid, [{ id: r.x.id, status: null }]); const n = { ...draft }; delete n[r.k]; setDraft(n); flash("Laporan dipadam (undo)."); } catch (e) { flash("Gagal padam."); } }} className="rounded border px-1.5 py-0.5 text-[10px] font-bold" style={{ borderColor: "#FECACA", color: "#DC2626" }}>Undo</button></span> : r.x.vstatus === "verified" ? <span style={{ color: "#15803D" }}>Disahkan</span> : r.x.status === "Selesai" ? <span style={{ color: SUB }}>Dilapor host</span> : <span style={{ color: SUB }}>—</span>}</td>
                   </tr>
                 );
               })}
@@ -4554,6 +4557,13 @@ function LiveReportBox({ ctx, slot, onDone }) {
   const [d, setD] = useState(L.saved);
   const [busy, setBusy] = useState(false);
   const c = L.calc(d); const done = d.status === "Selesai";
+  async function undo() {
+    if (!confirm("Padam laporan syarikat untuk slot ini?\nStatus & sales akan kembali kepada laporan asal host, dan pengesahan dibatalkan.")) return;
+    setBusy(true);
+    try { await reportLive(slot.hostUid, [{ id: slot.id, status: null }]); flash("Laporan syarikat dipadam — kembali kepada laporan host."); onDone && onDone(); }
+    catch (e) { console.error(e); flash("Gagal padam laporan."); }
+    setBusy(false);
+  }
   async function save() {
     setBusy(true);
     try { await reportLive(slot.hostUid, [{ id: slot.id, status: d.status, sales: d.sales, commission: c.comm, hours: L.hours }]); flash(done ? "Live ditanda Selesai & disahkan." : `Status: ${d.status}.`); onDone && onDone(); }
@@ -4573,8 +4583,12 @@ function LiveReportBox({ ctx, slot, onDone }) {
       )}
       <div className="mt-3 flex items-center justify-between gap-2">
         <p className="text-xs" style={{ color: SUB }}>{H(L.hours)}j × {RM(L.rate)}{done ? ` + komisen = ` : ""}{done && <b style={{ color: PURPLE }}>{RM(c.total)}</b>}</p>
-        <button disabled={busy} onClick={save} className="rounded-xl px-4 py-2 text-sm font-bold text-white" style={{ background: busy ? "#CBD5E1" : "#16A34A" }}>{busy ? "…" : "Simpan Laporan"}</button>
+        <div className="flex gap-2">
+          {slot.reported && <button disabled={busy} onClick={undo} className="rounded-xl border bg-white px-3 py-2 text-sm font-bold" style={{ borderColor: "#FECACA", color: "#DC2626" }}>Padam laporan</button>}
+          <button disabled={busy} onClick={save} className="rounded-xl px-4 py-2 text-sm font-bold text-white" style={{ background: busy ? "#CBD5E1" : "#16A34A" }}>{busy ? "…" : "Simpan Laporan"}</button>
+        </div>
       </div>
+      {slot.reported && <p className="mt-1.5 text-[11px] font-semibold" style={{ color: "#15803D" }}>Slot ini ada laporan syarikat ({slot.reportStatus}). "Padam laporan" = undo, kembali kepada laporan host.</p>}
       {done && <p className="mt-1.5 text-[11px]" style={{ color: SUB }}>Disimpan sebagai Selesai = terus disahkan & sedia dibayar.</p>}
     </div>
   );
