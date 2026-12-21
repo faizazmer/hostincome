@@ -157,20 +157,37 @@ tambah pelarasan dan tanda gaji dibayar ikut kitaran sendiri (mingguan / 2 mingg
    - Slot TIDAK boleh bertindih. Jika slot brand bertindih dengan kerja host untuk brand lain,
      slot tidak dimasukkan dan brand nampak "Bertindih — host tak terima" untuk tukar masa.
    - Host boleh tanda Selesai & isi sales terus. Tukar tarikh/masa atau batal → permintaan, brand Lulus/Tolak.
+9. **Bayaran Pukal & Slip** (Team & Gaji → "Bayaran Pukal & Slip"): pilih dari–hingga tarikh
+   (atau butang pantas minggu / 2 minggu / bulan), pilih host, muat turun **Senarai Bank (CSV)**
+   untuk pemindahan, kemudian **Tanda Dibayar & Jana Slip** — satu slip (PDF) setiap host + ringkasan.
+   Maklumat bank host diambil automatik dari Tetapan host (dikongsi hanya kepada syarikat yang disertai).
+   Slip boleh dibuka semula dari Sejarah Bayaran (brand) atau halaman Pembayaran (host).
+10. **Laporan Live Harian** (Jadual Team → "Laporan Harian"): brand pilih hari, set status setiap slot
+    (Selesai / Tidak Live / Belum Live) & isi sales. Selesai = terus DISAHKAN & sedia dibayar.
+    Jadual host dikemas kini ikut laporan brand (bila app host dibuka).
+11. **Staff / PIC** (Ahli Team & Staff → panel "Staff / PIC Syarikat", pemilik sahaja): tambah email login staff
+    (staff daftar sebagai Brand / Team, sahkan email, diluluskan admin). Peranan:
+    - **PIC**: Jadual Team, Laporan Harian, sahkan/tolak slot, lihat Team & Gaji & slip.
+    - **Admin**: semua di atas + bayaran, pelarasan, terma gaji, luluskan host, Tetapan Syarikat (kecuali kod).
+    - Urus staff, kod syarikat & langganan: pemilik sahaja. Staff tidak perlu langganan sendiri.
+    Staff yang juga ada syarikat sendiri boleh tukar syarikat dari menu tepi.
 
 ### Struktur data
 ```
 hostincome/
   companyCodes/{KOD}                    -> uid brand
+  staffIndex/{emailKey}/{brandUid}      { role, companyName }  — staff cari syarikat mereka
   companies/{brandUid}/
     profile                              { name, code, payCycle, weekStart, payAnchor, rates[], commission, ... }
-    members/{hostUid}                    { status: pending|active|removed, name, email, phone, joinedAt }
+    members/{hostUid}                    { status: pending|active|removed, name, email, phone, joinedAt, bank: { bankName, bankAccount, holder } }
     sessions/{hostUid}/{sessionId}       salinan slot host (ditulis oleh host)
     verify/{hostUid}/{sessionId}         { status: verified|rejected, sales, commission, note, hostSales, hostHours, at }
     adjustments/{hostUid}/{adjId}        { date, amount, note, at }
-    payouts/{hostUid}/{payoutId}         { start, end, sessionIds[], adjIds[], hours, hourly, commission, adjustment, total, ref, paidAt }
+    payouts/{hostUid}/{payoutId}         { start, end, sessionIds[], adjIds[], hours, hourly, commission, adjustment, total, ref, paidAt, slipNo }
     hostTerms/{hostUid}                  { rateMode, rates[], commMode, commission, probation: { until, rate, commMode: same|none|custom, commission } }
     schedule/{hostUid}/{slotId}          slot yang DITETAPKAN brand { date, start, end, note, ver }
+    staff/{emailKey}                     { email, name, role: pic|admin, addedAt }   (emailKey = email huruf kecil, "." → ",")
+    liveReport/{hostUid}/{slotId}        laporan live oleh brand { status: Selesai|Tidak Live|Belum Live, sales, commission, at }
     requests/{hostUid}/{slotId}          { type: change|cancel|conflict, status: pending|rejected, date, start, end, from, ver, note }
 ```
 
